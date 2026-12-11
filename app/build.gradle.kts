@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.example.bitnetagent"
     compileSdk = 35
-    ndkVersion = "27.2.12479018"
+    ndkVersion = "26.1.10909125"
 
     defaultConfig {
         applicationId = "com.example.bitnetagent"
@@ -41,7 +41,7 @@ android {
 }
 
 dependencies {
-    // 0.4.7.2 includes the ik_llama.cpp BitNet IQ2_BN preset and its required chat template.
+    // llmedge 0.4.7.2 includes the ik_llama.cpp BitNet IQ2_BN preset and chat template.
     implementation("io.github.aatricks:llmedge:0.4.7.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
