@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.bitnetagent"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -41,7 +41,8 @@ android {
 }
 
 dependencies {
-    implementation("io.github.aatricks:llmedge:0.3.9")
+    // llmedge 0.4.7.2 includes the ik_llama.cpp BitNet IQ2_BN preset and chat template.
+    implementation("io.github.aatricks:llmedge:0.4.7.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
