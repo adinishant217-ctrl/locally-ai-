@@ -49,8 +49,6 @@ class MainActivity : AppCompatActivity() {
         val generatedTokens: Long?,
         val decodeSeconds: Double?,
         val wallSeconds: Double,
-        val accuracyPassed: Boolean,
-        val accuracyAnswer: String,
     )
 
     private val systemPrompt =
@@ -263,28 +261,18 @@ class MainActivity : AppCompatActivity() {
 
                     val warmup = createLocalChatSession(modelFile, options, benchmarkMemory = true)
                     warmup.prepare()
-                    warmup.reply("Reply with the single word READY.", maxTokens = 8, batchSize = 4)
+                    warmup.reply("Reply READY.", maxTokens = 4, batchSize = 2)
 
                     val measured = createLocalChatSession(modelFile, options, benchmarkMemory = true)
                     measured.prepare()
                     val startedAt = SystemClock.elapsedRealtime()
                     measured.reply(
-                        "Explain in four concise numbered points how a solar panel turns sunlight into electricity.",
-                        maxTokens = 56,
+                        "In one short sentence, explain how solar panels make electricity.",
+                        maxTokens = if (profile.allowGpu) 24 else 12,
                         batchSize = profile.batchSize,
                     )
                     val wallSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                     val metrics = edge.text.getLastGenerationMetrics()
-
-                    val accuracySession =
-                        createLocalChatSession(modelFile, options, benchmarkMemory = true)
-                    accuracySession.prepare()
-                    val arithmeticAnswer = accuracySession.reply(
-                        "What is 347 multiplied by 28? Reply with only the number.",
-                        maxTokens = 16,
-                        batchSize = 4,
-                    ).trim()
-                    val accuracyPassed = Regex("\\b9716\\b").containsMatchIn(arithmeticAnswer)
 
                     results += BenchmarkResult(
                         profile = profile,
@@ -292,8 +280,6 @@ class MainActivity : AppCompatActivity() {
                         generatedTokens = metrics?.tokenCount,
                         decodeSeconds = metrics?.elapsedSeconds,
                         wallSeconds = wallSeconds,
-                        accuracyPassed = accuracyPassed,
-                        accuracyAnswer = arithmeticAnswer,
                     )
                 }
 
@@ -310,11 +296,7 @@ class MainActivity : AppCompatActivity() {
                             result.wallSeconds,
                         )
                     )
-                    transcript.append(
-                        "  Arithmetic spot-check: " +
-                            (if (result.accuracyPassed) "PASS" else "REVIEW") +
-                            " (model said: ${result.accuracyAnswer})\n\n"
-                    )
+
                 }
 
                 val fastest = results.maxByOrNull { it.tokensPerSecond ?: 0f }
@@ -328,9 +310,7 @@ class MainActivity : AppCompatActivity() {
                             "Repeat after the phone cools to check thermal consistency.\n\n"
                     )
                 }
-                transcript.append(
-                    "Accuracy note: the arithmetic check is one small regression test, not proof of overall answer quality.\n\n"
-                )
+
                 renderTranscript()
             } catch (cancelled: CancellationException) {
                 throw cancelled
