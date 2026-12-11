@@ -217,26 +217,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runGpuBenchmark() {
-        val availability = runCatching {
-            LLMEdge.getTextBackendAvailability(applicationContext)
-        }.getOrNull()
-
-        val openCl = availability?.openClAvailable == true
-        val vulkan = availability?.vulkanAvailable == true
-        if (!openCl && !vulkan) {
-            transcript.append(
-                "GPU test skipped: the safe text-backend capability check did not report OpenCL or Vulkan. " +
-                    "CPU benchmark remains available.\n\n"
-            )
-            renderTranscript()
-            return
-        }
-
-        transcript.append(
-            "Experimental GPU test requested. OpenCL available: $openCl; Vulkan available: $vulkan. " +
-                "The runtime may still fall back to CPU if GPU initialization or execution fails.\n\n"
-        )
-        renderTranscript()
         runBenchmarkSuite(
             "GPU-allowed benchmark",
             listOf(
@@ -255,6 +235,25 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
+                if (profiles.any { it.allowGpu }) {
+                    renderTranscript("Safely probing GPU support in an isolated worker…")
+                    // llmedge performs this probe outside the app process so an incompatible
+                    // Vulkan driver cannot directly crash the chat Activity during capability detection.
+                    LLMEdge.probeImageBackendAvailability(applicationContext)
+                    val availability = LLMEdge.getTextBackendAvailability(applicationContext)
+                    val openCl = availability.openClAvailable
+                    val vulkan = availability.vulkanAvailable
+                    transcript.append(
+                        "GPU capability probe: OpenCL=$openCl, Vulkan=$vulkan. " +
+                            "The runtime can still fall back to CPU if GPU execution fails.\\n\\n"
+                    )
+                    if (!openCl && !vulkan) {
+                        transcript.append("GPU test skipped: no usable text GPU backend was reported.\\n\\n")
+                        renderTranscript()
+                        return@launch
+                    }
+                }
+
                 val modelFile = ensureLocalModel()
                 val results = mutableListOf<BenchmarkResult>()
 
