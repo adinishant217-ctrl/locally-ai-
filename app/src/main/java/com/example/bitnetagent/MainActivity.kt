@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import io.aatricks.llmedge.LLMEdge
+import io.aatricks.llmedge.runtime.CpuTopology
 import io.aatricks.llmedge.model.ModelPresets
 import io.aatricks.llmedge.model.ModelSpec
 import io.aatricks.llmedge.text.ChatSession
@@ -205,11 +206,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runCpuBenchmark() {
+        // Keep thread counts fixed at the current best measured profile. Vary only n_ubatch
+        // so the phone can identify its best prompt-processing micro-batch without changing
+        // generation threads or the model's sampling settings.
         runBenchmarkSuite(
-            "CPU benchmark",
+            "CPU micro-batch benchmark",
             listOf(
-                // Keep the phone test conservative: one short sample, not three long runs.
-                BenchmarkProfile("CPU tuned (4 prompt / 2 generation)", 4, 2, 128, 12, false),
+                BenchmarkProfile("CPU microbatch 64 (4 prompt / 2 generation)", 4, 2, 64, 12, false),
+                BenchmarkProfile("CPU microbatch 128 (4 prompt / 2 generation)", 4, 2, 128, 12, false),
+                BenchmarkProfile("CPU microbatch 256 (4 prompt / 2 generation)", 4, 2, 256, 12, false),
             )
         )
     }
@@ -251,6 +256,19 @@ class MainActivity : AppCompatActivity() {
                         return@launch
                     }
                 }
+
+                val cpu = CpuTopology.detectCoreTopology()
+                transcript.append(
+                    "Detected CPU topology: ${cpu.totalCores} cores " +
+                        "(${cpu.performanceCores} performance, ${cpu.efficiencyCores} efficiency).\\n"
+                )
+                transcript.append(
+                    "Library-recommended prompt microbatch: " +
+                        CpuTopology.recommendBatchSize(CpuTopology.TaskType.PROMPT_PROCESSING, 988L) +
+                        "; generation batch: " +
+                        CpuTopology.recommendBatchSize(CpuTopology.TaskType.TOKEN_GENERATION, 988L) +
+                        ".\\n\\n"
+                )
 
                 val modelFile = ensureLocalModel()
                 val results = mutableListOf<BenchmarkResult>()
