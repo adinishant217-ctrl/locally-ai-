@@ -248,10 +248,10 @@ class MainActivity : AppCompatActivity() {
                     val vulkan = availability.vulkanAvailable
                     transcript.append(
                         "GPU capability probe: OpenCL=$openCl, Vulkan=$vulkan. " +
-                            "The runtime can still fall back to CPU if GPU execution fails.\\n\\n"
+                            "The runtime can still fall back to CPU if GPU execution fails.\n\n"
                     )
                     if (!openCl && !vulkan) {
-                        transcript.append("GPU test skipped: no usable text GPU backend was reported.\\n\\n")
+                        transcript.append("GPU test skipped: no usable text GPU backend was reported.\n\n")
                         renderTranscript()
                         return@launch
                     }
@@ -260,14 +260,14 @@ class MainActivity : AppCompatActivity() {
                 val cpu = CpuTopology.detectCoreTopology()
                 transcript.append(
                     "Detected CPU topology: ${cpu.totalCores} cores " +
-                        "(${cpu.performanceCores} performance, ${cpu.efficiencyCores} efficiency).\\n"
+                        "(${cpu.performanceCores} performance, ${cpu.efficiencyCores} efficiency).\n"
                 )
                 transcript.append(
                     "Library-recommended prompt microbatch: " +
                         CpuTopology.recommendBatchSize(CpuTopology.TaskType.PROMPT_PROCESSING, 988L) +
                         "; generation batch: " +
                         CpuTopology.recommendBatchSize(CpuTopology.TaskType.TOKEN_GENERATION, 988L) +
-                        ".\\n\\n"
+                        ".\n\n"
                 )
 
                 val modelFile = ensureLocalModel()
