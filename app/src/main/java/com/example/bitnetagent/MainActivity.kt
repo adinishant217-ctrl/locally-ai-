@@ -93,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private fun createLocalChatSession(
         modelFile: File,
         options: TextModelOptions = optionsFor(
-            BenchmarkProfile("Default CPU", 4, 2, 32, 4, false)
+            BenchmarkProfile("Default CPU", 4, 2, 128, 12, false)
         ),
         benchmarkMemory: Boolean = false,
     ): ChatSession {
@@ -174,7 +174,7 @@ class MainActivity : AppCompatActivity() {
 
                 renderTranscript("BitNet is thinking…")
                 val startedAt = SystemClock.elapsedRealtime()
-                val answer = chatSession.reply(message, maxTokens = 128, batchSize = 8)
+                val answer = chatSession.reply(message, maxTokens = 128, batchSize = 12)
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                 transcript.append("BitNet: ").append(answer.trim()).append("\n")
                     .append(String.format(Locale.US, "Generated in %.1f seconds", elapsedSeconds))
@@ -209,7 +209,7 @@ class MainActivity : AppCompatActivity() {
             "CPU benchmark",
             listOf(
                 // Keep the phone test conservative: one short sample, not three long runs.
-                BenchmarkProfile("CPU safe (2 prompt / 2 generation)", 2, 2, 32, 4, false),
+                BenchmarkProfile("CPU tuned (4 prompt / 2 generation)", 4, 2, 128, 12, false),
             )
         )
     }
@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                     val startedAt = SystemClock.elapsedRealtime()
                     measured.reply(
                         "In one short sentence, explain how solar panels make electricity.",
-                        maxTokens = if (profile.allowGpu) 24 else 12,
+                        maxTokens = if (profile.allowGpu) 8 else 12,
                         batchSize = profile.batchSize,
                     )
                     val wallSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
