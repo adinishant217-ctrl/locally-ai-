@@ -11,11 +11,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import io.aatricks.llmedge.LLMEdge
 import io.aatricks.llmedge.model.ModelPresets
+import io.aatricks.llmedge.model.ModelSpec
 import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -29,6 +31,14 @@ class MainActivity : AppCompatActivity() {
     private var requestInFlight = false
     private val transcript = StringBuilder()
 
+    // llmedge's default HF cache layout:
+    // filesDir/hf-models/<repo with slashes replaced by underscores>/<revision>/<filename>
+    private fun cachedBitNetFile(): File =
+        File(
+            filesDir,
+            "hf-models/tdh111_bitnet-b1.58-2B-4T-GGUF/main/bitnet1582b4t-iq2_bn.gguf"
+        )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -38,8 +48,18 @@ class MainActivity : AppCompatActivity() {
         responseScroll = findViewById(R.id.responseScroll)
 
         edge = LLMEdge.create(applicationContext, lifecycleScope)
+        textViewResponse.text =
+            "Your conversations run locally with Microsoft BitNet.\n\n" +
+            "Checking for your downloaded model. Internet is only needed for the first download."
+        buttonSend.setOnClickListener { sendMessage() }
+    }
+
+    private fun createLocalChatSession(modelFile: File) {
+        // Keep the preset's BitNet chat template and capability hints while loading
+        // through a local-file spec, which avoids any Hugging Face network lookup.
+        val localModel = ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
         chatSession = edge.text.session(
-            model = ModelPresets.bitnet,
+            model = localModel,
             memory = ConversationWindow(maxTurns = 3, maxTokens = 1000),
             systemPrompt = "You are a helpful, accurate offline phone assistant. " +
                 "Be concise, answer naturally, and admit uncertainty. " +
@@ -52,13 +72,43 @@ class MainActivity : AppCompatActivity() {
                 useVulkan = false
             )
         )
+    }
 
-        textViewResponse.text =
-            "Your conversations run locally with Microsoft BitNet.\n\n" +
-            "The first message downloads the model (approximately 988 MB). " +
-            "Keep this app open and connected to the internet until setup finishes. " +
-            "After that, chat works offline."
-        buttonSend.setOnClickListener { sendMessage() }
+    private suspend fun ensureLocalModel(): File {
+        val cached = cachedBitNetFile()
+        // Do not call prefetch/resolve if the downloaded GGUF already exists.
+        // llmedge's HF resolver queries the Hub tree before it checks the file cache.
+        if (cached.isFile && cached.canRead() && cached.length() > 100L * 1024L * 1024L) {
+            return cached
+        }
+
+        renderTranscript(
+            "BitNet model not found locally. Connect to the internet for its one-time download."
+        )
+        val downloaded = edge.models.prefetch(ModelPresets.bitnet) { progress ->
+            val total = progress.totalBytes
+            val status = if (total != null && total > 0L) {
+                val percent = (progress.downloadedBytes * 100L / total).coerceIn(0L, 100L)
+                String.format(
+                    Locale.US,
+                    "Downloading BitNet… %d%% (%s / %s)",
+                    percent,
+                    formatBytes(progress.downloadedBytes),
+                    formatBytes(total)
+                )
+            } else {
+                String.format(
+                    Locale.US,
+                    "Downloading BitNet… %s",
+                    formatBytes(progress.downloadedBytes)
+                )
+            }
+            renderTranscript(status)
+        }
+        if (!downloaded.isFile || downloaded.length() <= 100L * 1024L * 1024L) {
+            throw IllegalStateException("The downloaded BitNet model file is missing or incomplete.")
+        }
+        return downloaded
     }
 
     private fun sendMessage() {
@@ -83,28 +133,9 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (!modelPrepared) {
-                    renderTranscript("Checking model files…")
-                    edge.models.prefetch(ModelPresets.bitnet) { progress ->
-                        val total = progress.totalBytes
-                        val status = if (total != null && total > 0L) {
-                            val percent = (progress.downloadedBytes * 100L / total).coerceIn(0L, 100L)
-                            String.format(
-                                Locale.US,
-                                "Downloading BitNet… %d%% (%s / %s)",
-                                percent,
-                                formatBytes(progress.downloadedBytes),
-                                formatBytes(total)
-                            )
-                        } else {
-                            String.format(
-                                Locale.US,
-                                "Downloading BitNet… %s",
-                                formatBytes(progress.downloadedBytes)
-                            )
-                        }
-                        renderTranscript(status)
-                    }
+                    val modelFile = ensureLocalModel()
                     renderTranscript("Loading BitNet into memory…")
+                    createLocalChatSession(modelFile)
                     chatSession.prepare()
                     modelPrepared = true
                 }
@@ -124,8 +155,11 @@ class MainActivity : AppCompatActivity() {
                     .append(error.message ?: error.javaClass.simpleName)
                     .append("\n\n")
                 renderTranscript(
-                    if (modelPrepared) "You can try again." else
-                        "Setup did not finish. Check your connection and free storage, then retry."
+                    if (cachedBitNetFile().isFile) {
+                        "The local model could not be loaded. Check storage and try again."
+                    } else {
+                        "Connect to the internet once to download the model, then future chats can work offline."
+                    }
                 )
             } catch (error: LinkageError) {
                 transcript.append("BitNet runtime could not start: ")
