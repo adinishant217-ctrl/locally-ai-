@@ -23,6 +23,8 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
     private lateinit var editTextPrompt: EditText
     private lateinit var buttonSend: Button
+    private lateinit var buttonCpuBenchmark: Button
+    private lateinit var buttonGpuBenchmark: Button
     private lateinit var textViewResponse: TextView
     private lateinit var responseScroll: ScrollView
     private lateinit var edge: LLMEdge
@@ -31,8 +33,29 @@ class MainActivity : AppCompatActivity() {
     private var requestInFlight = false
     private val transcript = StringBuilder()
 
-    // llmedge's default HF cache layout:
-    // filesDir/hf-models/<repo with slashes replaced by underscores>/<revision>/<filename>
+    private data class BenchmarkProfile(
+        val name: String,
+        val promptThreads: Int,
+        val generationThreads: Int,
+        val microBatch: Int,
+        val batchSize: Int,
+        val allowGpu: Boolean,
+    )
+
+    private data class BenchmarkResult(
+        val profile: BenchmarkProfile,
+        val tokensPerSecond: Float?,
+        val generatedTokens: Long?,
+        val decodeSeconds: Double?,
+        val wallSeconds: Double,
+        val accuracyPassed: Boolean,
+        val accuracyAnswer: String,
+    )
+
+    private val systemPrompt =
+        "You are a helpful, accurate offline phone assistant. Be concise, answer naturally, " +
+            "and admit uncertainty. You cannot access the internet or control phone apps yet."
+
     private fun cachedBitNetFile(): File =
         File(
             filesDir,
@@ -44,40 +67,52 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         editTextPrompt = findViewById(R.id.editTextPrompt)
         buttonSend = findViewById(R.id.buttonSend)
+        buttonCpuBenchmark = findViewById(R.id.buttonCpuBenchmark)
+        buttonGpuBenchmark = findViewById(R.id.buttonGpuBenchmark)
         textViewResponse = findViewById(R.id.textViewResponse)
         responseScroll = findViewById(R.id.responseScroll)
 
         edge = LLMEdge.create(applicationContext, lifecycleScope)
         textViewResponse.text =
             "Your conversations run locally with Microsoft BitNet.\n\n" +
-            "Checking for your downloaded model. Internet is only needed for the first download."
+                "Checking for your downloaded model. Internet is only needed for the first download."
         buttonSend.setOnClickListener { sendMessage() }
+        buttonCpuBenchmark.setOnClickListener { runCpuBenchmark() }
+        buttonGpuBenchmark.setOnClickListener { runGpuBenchmark() }
     }
 
-    private fun createLocalChatSession(modelFile: File) {
-        // Keep the preset's BitNet chat template and capability hints while loading
-        // through a local-file spec, which avoids any Hugging Face network lookup.
+    private fun optionsFor(profile: BenchmarkProfile) = TextModelOptions(
+        contextSize = 1536L,
+        numThreads = profile.promptThreads,
+        generationThreads = profile.generationThreads,
+        temperature = 0.7f,
+        useVulkan = profile.allowGpu,
+        useFlashAttention = true,
+        nUbatch = profile.microBatch,
+    )
+
+    private fun createLocalChatSession(
+        modelFile: File,
+        options: TextModelOptions = optionsFor(
+            BenchmarkProfile("Default CPU", 4, 4, 128, 8, false)
+        ),
+        benchmarkMemory: Boolean = false,
+    ): ChatSession {
         val localModel = ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
-        chatSession = edge.text.session(
+        return edge.text.session(
             model = localModel,
-            memory = ConversationWindow(maxTurns = 3, maxTokens = 1000),
-            systemPrompt = "You are a helpful, accurate offline phone assistant. " +
-                "Be concise, answer naturally, and admit uncertainty. " +
-                "You cannot access the internet or control phone apps yet.",
-            options = TextModelOptions(
-                contextSize = 1536L,
-                numThreads = 4,
-                generationThreads = 4,
-                temperature = 0.7f,
-                useVulkan = false
-            )
+            memory = if (benchmarkMemory) {
+                ConversationWindow(maxTurns = 1, maxTokens = 500)
+            } else {
+                ConversationWindow(maxTurns = 3, maxTokens = 1000)
+            },
+            systemPrompt = systemPrompt,
+            options = options,
         )
     }
 
     private suspend fun ensureLocalModel(): File {
         val cached = cachedBitNetFile()
-        // Do not call prefetch/resolve if the downloaded GGUF already exists.
-        // llmedge's HF resolver queries the Hub tree before it checks the file cache.
         if (cached.isFile && cached.canRead() && cached.length() > 100L * 1024L * 1024L) {
             return cached
         }
@@ -116,15 +151,13 @@ class MainActivity : AppCompatActivity() {
         val message = editTextPrompt.text.toString().trim()
         if (message.isEmpty()) return
 
-        requestInFlight = true
-        buttonSend.isEnabled = false
+        setBusy(true)
         editTextPrompt.text.clear()
         transcript.append("You: ").append(message).append("\n\n")
         renderTranscript("Preparing BitNet…")
 
         lifecycleScope.launch {
             try {
-                // Deterministic arithmetic is instant and does not require loading the LLM.
                 val calculation = ArithmeticEvaluator.answerFor(message)
                 if (calculation != null) {
                     transcript.append(calculation).append("\n\n")
@@ -135,14 +168,14 @@ class MainActivity : AppCompatActivity() {
                 if (!modelPrepared) {
                     val modelFile = ensureLocalModel()
                     renderTranscript("Loading BitNet into memory…")
-                    createLocalChatSession(modelFile)
+                    chatSession = createLocalChatSession(modelFile)
                     chatSession.prepare()
                     modelPrepared = true
                 }
 
                 renderTranscript("BitNet is thinking…")
                 val startedAt = SystemClock.elapsedRealtime()
-                val answer = chatSession.reply(message, maxTokens = 128)
+                val answer = chatSession.reply(message, maxTokens = 128, batchSize = 8)
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                 transcript.append("BitNet: ").append(answer.trim()).append("\n")
                     .append(String.format(Locale.US, "Generated in %.1f seconds", elapsedSeconds))
@@ -167,10 +200,163 @@ class MainActivity : AppCompatActivity() {
                     .append("\n\n")
                 renderTranscript("This device/runtime combination needs troubleshooting.")
             } finally {
-                requestInFlight = false
-                buttonSend.isEnabled = true
+                setBusy(false)
             }
         }
+    }
+
+    private fun runCpuBenchmark() {
+        runBenchmarkSuite(
+            "CPU benchmark",
+            listOf(
+                BenchmarkProfile("CPU balanced (4 prompt / 3 generation)", 4, 3, 128, 8, false),
+                BenchmarkProfile("CPU cooler (3 prompt / 2 generation)", 3, 2, 64, 8, false),
+                BenchmarkProfile("CPU prompt tuned (4 prompt / 2 generation)", 4, 2, 128, 12, false),
+            )
+        )
+    }
+
+    private fun runGpuBenchmark() {
+        val availability = runCatching {
+            LLMEdge.getTextBackendAvailability(applicationContext)
+        }.getOrNull()
+
+        val openCl = availability?.openClAvailable == true
+        val vulkan = availability?.vulkanAvailable == true
+        if (!openCl && !vulkan) {
+            transcript.append(
+                "GPU test skipped: the safe text-backend capability check did not report OpenCL or Vulkan. " +
+                    "CPU benchmark remains available.\n\n"
+            )
+            renderTranscript()
+            return
+        }
+
+        transcript.append(
+            "Experimental GPU test requested. OpenCL available: $openCl; Vulkan available: $vulkan. " +
+                "The runtime may still fall back to CPU if GPU initialization or execution fails.\n\n"
+        )
+        renderTranscript()
+        runBenchmarkSuite(
+            "GPU-allowed benchmark",
+            listOf(
+                BenchmarkProfile("GPU allowed (4 prompt / 3 generation)", 4, 3, 128, 8, true)
+            )
+        )
+    }
+
+    private fun runBenchmarkSuite(title: String, profiles: List<BenchmarkProfile>) {
+        if (requestInFlight) return
+        setBusy(true)
+        transcript.append("===== $title =====\n")
+            .append("Same BitNet model, 1536 context, temperature 0.7 and fixed prompts. ")
+            .append("A short warm-up runs before each timed sample.\n\n")
+        renderTranscript("Benchmark starting… Keep the phone cool and leave the app in the foreground.")
+
+        lifecycleScope.launch {
+            try {
+                val modelFile = ensureLocalModel()
+                val results = mutableListOf<BenchmarkResult>()
+
+                for ((index, profile) in profiles.withIndex()) {
+                    renderTranscript("Benchmark ${index + 1}/${profiles.size}: ${profile.name}…")
+                    val options = optionsFor(profile)
+
+                    val warmup = createLocalChatSession(modelFile, options, benchmarkMemory = true)
+                    warmup.prepare()
+                    warmup.reply("Reply with the single word READY.", maxTokens = 8, batchSize = 4)
+
+                    val measured = createLocalChatSession(modelFile, options, benchmarkMemory = true)
+                    measured.prepare()
+                    val startedAt = SystemClock.elapsedRealtime()
+                    measured.reply(
+                        "Explain in four concise numbered points how a solar panel turns sunlight into electricity.",
+                        maxTokens = 56,
+                        batchSize = profile.batchSize,
+                    )
+                    val wallSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
+                    val metrics = edge.text.getLastGenerationMetrics()
+
+                    val accuracySession =
+                        createLocalChatSession(modelFile, options, benchmarkMemory = true)
+                    accuracySession.prepare()
+                    val arithmeticAnswer = accuracySession.reply(
+                        "What is 347 multiplied by 28? Reply with only the number.",
+                        maxTokens = 16,
+                        batchSize = 4,
+                    ).trim()
+                    val accuracyPassed = Regex("\\b9716\\b").containsMatchIn(arithmeticAnswer)
+
+                    results += BenchmarkResult(
+                        profile = profile,
+                        tokensPerSecond = metrics?.tokensPerSecond,
+                        generatedTokens = metrics?.tokenCount,
+                        decodeSeconds = metrics?.elapsedSeconds,
+                        wallSeconds = wallSeconds,
+                        accuracyPassed = accuracyPassed,
+                        accuracyAnswer = arithmeticAnswer,
+                    )
+                }
+
+                transcript.append("Results (measured on this phone):\n")
+                results.forEach { result ->
+                    transcript.append("• ").append(result.profile.name).append("\n")
+                    transcript.append(
+                        String.format(
+                            Locale.US,
+                            "  Decode: %s tok/s · %s tokens · %s s decode · %.1f s total\n",
+                            result.tokensPerSecond?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a",
+                            result.generatedTokens?.toString() ?: "n/a",
+                            result.decodeSeconds?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a",
+                            result.wallSeconds,
+                        )
+                    )
+                    transcript.append(
+                        "  Arithmetic spot-check: " +
+                            (if (result.accuracyPassed) "PASS" else "REVIEW") +
+                            " (model said: ${result.accuracyAnswer})\n\n"
+                    )
+                }
+
+                val fastest = results.maxByOrNull { it.tokensPerSecond ?: 0f }
+                if (fastest != null && fastest.tokensPerSecond != null) {
+                    transcript.append(
+                        "Fastest measured profile in this run: ${fastest.profile.name} " +
+                            "(${String.format(Locale.US, "%.2f", fastest.tokensPerSecond)} tokens/sec).\n"
+                    )
+                    transcript.append(
+                        "This is a recommendation from one run, not an automatic setting change. " +
+                            "Repeat after the phone cools to check thermal consistency.\n\n"
+                    )
+                }
+                transcript.append(
+                    "Accuracy note: the arithmetic check is one small regression test, not proof of overall answer quality.\n\n"
+                )
+                renderTranscript()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                transcript.append("Benchmark failed: ")
+                    .append(error.message ?: error.javaClass.simpleName)
+                    .append("\n\n")
+                renderTranscript("Check the model and available memory, then try again.")
+            } catch (error: LinkageError) {
+                transcript.append("Native benchmark runtime failed: ")
+                    .append(error.message ?: error.javaClass.simpleName)
+                    .append("\n\n")
+                renderTranscript("The GPU/native runtime may be incompatible with this device.")
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun setBusy(busy: Boolean) {
+        requestInFlight = busy
+        if (::buttonSend.isInitialized) buttonSend.isEnabled = !busy
+        if (::buttonCpuBenchmark.isInitialized) buttonCpuBenchmark.isEnabled = !busy
+        if (::buttonGpuBenchmark.isInitialized) buttonGpuBenchmark.isEnabled = !busy
+        if (::editTextPrompt.isInitialized) editTextPrompt.isEnabled = !busy
     }
 
     private fun renderTranscript(status: String? = null) {
