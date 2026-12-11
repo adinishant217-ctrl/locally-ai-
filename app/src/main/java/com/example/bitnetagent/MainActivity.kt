@@ -13,6 +13,7 @@ import io.aatricks.llmedge.model.ModelPresets
 import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -78,10 +79,19 @@ class MainActivity : AppCompatActivity() {
                         val total = progress.totalBytes
                         val status = if (total != null && total > 0L) {
                             val percent = (progress.downloadedBytes * 100L / total).coerceIn(0L, 100L)
-                            "Downloading BitNet… $percent% " +
-                                "(\${formatBytes(progress.downloadedBytes)} / \${formatBytes(total)})"
+                            String.format(
+                                Locale.US,
+                                "Downloading BitNet… %d%% (%s / %s)",
+                                percent,
+                                formatBytes(progress.downloadedBytes),
+                                formatBytes(total)
+                            )
                         } else {
-                            "Downloading BitNet… \${formatBytes(progress.downloadedBytes)}"
+                            String.format(
+                                Locale.US,
+                                "Downloading BitNet… %s",
+                                formatBytes(progress.downloadedBytes)
+                            )
                         }
                         renderTranscript(status)
                     }
@@ -94,6 +104,8 @@ class MainActivity : AppCompatActivity() {
                 val answer = chatSession.reply(message, maxTokens = 160)
                 transcript.append("BitNet: ").append(answer.trim()).append("\n\n")
                 renderTranscript()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 transcript.append("BitNet: I couldn't complete that request.\n")
                     .append(error.message ?: error.javaClass.simpleName)
