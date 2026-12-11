@@ -16,6 +16,7 @@ import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -156,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         transcript.append("You: ").append(message).append("\n\n")
         renderTranscript("Preparing BitNet…")
 
-        lifecycleScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val calculation = ArithmeticEvaluator.answerFor(message)
                 if (calculation != null) {
@@ -209,9 +210,8 @@ class MainActivity : AppCompatActivity() {
         runBenchmarkSuite(
             "CPU benchmark",
             listOf(
-                BenchmarkProfile("CPU balanced (4 prompt / 3 generation)", 4, 3, 128, 8, false),
-                BenchmarkProfile("CPU cooler (3 prompt / 2 generation)", 3, 2, 64, 8, false),
-                BenchmarkProfile("CPU prompt tuned (4 prompt / 2 generation)", 4, 2, 128, 12, false),
+                // Keep the phone test conservative: one short sample, not three long runs.
+                BenchmarkProfile("CPU safe (2 prompt / 2 generation)", 2, 2, 32, 4, false),
             )
         )
     }
@@ -220,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         runBenchmarkSuite(
             "GPU-allowed benchmark",
             listOf(
-                BenchmarkProfile("GPU allowed (4 prompt / 3 generation)", 4, 3, 128, 8, true)
+                BenchmarkProfile("GPU allowed (2 prompt / 2 generation)", 2, 2, 32, 4, true)
             )
         )
     }
@@ -233,7 +233,7 @@ class MainActivity : AppCompatActivity() {
             .append("A short warm-up runs before each timed sample.\n\n")
         renderTranscript("Benchmark starting… Keep the phone cool and leave the app in the foreground.")
 
-        lifecycleScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
                 if (profiles.any { it.allowGpu }) {
                     renderTranscript("Safely probing GPU support in an isolated worker…")
@@ -351,11 +351,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBusy(busy: Boolean) {
-        requestInFlight = busy
-        if (::buttonSend.isInitialized) buttonSend.isEnabled = !busy
-        if (::buttonCpuBenchmark.isInitialized) buttonCpuBenchmark.isEnabled = !busy
-        if (::buttonGpuBenchmark.isInitialized) buttonGpuBenchmark.isEnabled = !busy
-        if (::editTextPrompt.isInitialized) editTextPrompt.isEnabled = !busy
+        runOnUiThread {
+            requestInFlight = busy
+            if (::buttonSend.isInitialized) buttonSend.isEnabled = !busy
+            if (::buttonCpuBenchmark.isInitialized) buttonCpuBenchmark.isEnabled = !busy
+            if (::buttonGpuBenchmark.isInitialized) buttonGpuBenchmark.isEnabled = !busy
+            if (::editTextPrompt.isInitialized) editTextPrompt.isEnabled = !busy
+        }
     }
 
     private fun renderTranscript(status: String? = null) {
