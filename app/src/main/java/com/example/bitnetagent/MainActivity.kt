@@ -6,11 +6,11 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import io.aatricks.llmedge.LLMEdge
+import io.aatricks.llmedge.model.ModelSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.aatricks.llmedge.LLMEdge
-import io.aatricks.llmedge.ModelPresets
 
 class MainActivity : AppCompatActivity() {
 
@@ -26,27 +26,35 @@ class MainActivity : AppCompatActivity() {
         buttonSend = findViewById(R.id.buttonSend)
         textViewResponse = findViewById(R.id.textViewResponse)
 
-        // Create LLMEdge without EngineConfig
         val edge = LLMEdge.create(applicationContext, lifecycleScope)
 
         buttonSend.setOnClickListener {
-            val prompt = editTextPrompt.text.toString()
-            if (prompt.isBlank()) return@setOnClickListener
+            val prompt = editTextPrompt.text.toString().trim()
+            if (prompt.isEmpty()) return@setOnClickListener
 
-            editTextPrompt.text.clear()
-            textViewResponse.text = "Thinking with Microsoft BitNet..."
+            buttonSend.isEnabled = false
+            textViewResponse.text = "Preparing BitNet… The first run may download the model (about 1 GB)."
 
             lifecycleScope.launch {
                 try {
                     val response = withContext(Dispatchers.IO) {
                         edge.text.generate(
                             prompt = prompt,
-                            model = ModelPresets.bitnet
+                            model = ModelSpec.huggingFace(
+                                repoId = "microsoft/bitnet-b1.58-2B-4T-gguf",
+                                filename = "ggml-model-i2_s.gguf"
+                            )
                         )
                     }
                     textViewResponse.text = response
-                } catch (e: Exception) {
-                    textViewResponse.text = "Error: ${e.message}"
+                } catch (error: Exception) {
+                    val detail = error.message ?: error.javaClass.simpleName
+                    textViewResponse.text =
+                        "BitNet could not generate a response.\n\n$detail\n\n" +
+                        "Check your internet connection for the first model download, " +
+                        "available storage, and app memory, then try again."
+                } finally {
+                    buttonSend.isEnabled = true
                 }
             }
         }
