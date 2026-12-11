@@ -93,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private fun createLocalChatSession(
         modelFile: File,
         options: TextModelOptions = optionsFor(
-            BenchmarkProfile("Default CPU", 4, 4, 128, 8, false)
+            BenchmarkProfile("Default CPU", 4, 2, 32, 4, false)
         ),
         benchmarkMemory: Boolean = false,
     ): ChatSession {
