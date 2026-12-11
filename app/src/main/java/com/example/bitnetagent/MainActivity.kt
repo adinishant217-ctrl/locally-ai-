@@ -261,14 +261,14 @@ class MainActivity : AppCompatActivity() {
 
                     val warmup = createLocalChatSession(modelFile, options, benchmarkMemory = true)
                     warmup.prepare()
-                    warmup.reply("Reply READY.", maxTokens = 4, batchSize = 2)
+                    warmup.reply("Reply with the single word READY.", maxTokens = 8, batchSize = 4)
 
                     val measured = createLocalChatSession(modelFile, options, benchmarkMemory = true)
                     measured.prepare()
                     val startedAt = SystemClock.elapsedRealtime()
                     measured.reply(
-                        "In one short sentence, explain how solar panels make electricity.",
-                        maxTokens = if (profile.allowGpu) 8 else 12,
+                        "Explain in four concise numbered points how a solar panel turns sunlight into electricity.",
+                        maxTokens = if (profile.allowGpu) 8 else 56,
                         batchSize = profile.batchSize,
                     )
                     val wallSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
