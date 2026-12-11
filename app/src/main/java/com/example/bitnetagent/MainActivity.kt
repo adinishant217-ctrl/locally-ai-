@@ -1,6 +1,7 @@
 package com.example.bitnetagent
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -39,12 +40,12 @@ class MainActivity : AppCompatActivity() {
         edge = LLMEdge.create(applicationContext, lifecycleScope)
         chatSession = edge.text.session(
             model = ModelPresets.bitnet,
-            memory = ConversationWindow(maxTurns = 4, maxTokens = 1400),
-            systemPrompt = "You are a helpful, accurate and friendly offline phone assistant. " +
-                "Answer clearly and naturally. Be honest when you do not know something. " +
-                "You cannot access the internet or control phone apps from this chat yet.",
+            memory = ConversationWindow(maxTurns = 3, maxTokens = 1000),
+            systemPrompt = "You are a helpful, accurate offline phone assistant. " +
+                "Be concise, answer naturally, and admit uncertainty. " +
+                "You cannot access the internet or control phone apps yet.",
             options = TextModelOptions(
-                contextSize = 2048L,
+                contextSize = 1536L,
                 numThreads = 4,
                 generationThreads = 4,
                 temperature = 0.7f,
@@ -73,6 +74,14 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
+                // Deterministic arithmetic is instant and does not require loading the LLM.
+                val calculation = ArithmeticEvaluator.answerFor(message)
+                if (calculation != null) {
+                    transcript.append(calculation).append("\n\n")
+                    renderTranscript()
+                    return@launch
+                }
+
                 if (!modelPrepared) {
                     renderTranscript("Checking model files…")
                     edge.models.prefetch(ModelPresets.bitnet) { progress ->
@@ -101,8 +110,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 renderTranscript("BitNet is thinking…")
-                val answer = chatSession.reply(message, maxTokens = 160)
-                transcript.append("BitNet: ").append(answer.trim()).append("\n\n")
+                val startedAt = SystemClock.elapsedRealtime()
+                val answer = chatSession.reply(message, maxTokens = 128)
+                val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
+                transcript.append("BitNet: ").append(answer.trim()).append("\n")
+                    .append(String.format(Locale.US, "Generated in %.1f seconds", elapsedSeconds))
+                    .append("\n\n")
                 renderTranscript()
             } catch (cancelled: CancellationException) {
                 throw cancelled
