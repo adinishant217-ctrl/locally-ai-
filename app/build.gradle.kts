@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.bitnetagent"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 6
+        versionName = "1.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -41,10 +41,11 @@ android {
 }
 
 dependencies {
-    implementation("io.github.aatricks:llmedge:0.3.9")
+    implementation("io.github.aatricks:llmedge:0.4.7.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+    testImplementation("junit:junit:4.13.2")
 }
