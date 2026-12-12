@@ -125,7 +125,7 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
         modelFile: File,
         systemPrompt: String,
         message: String,
-        batchSize: Int = 4,
+        batchSize: Int = 1,
     ): Flow<TextStreamEvent> = flow {
         inferenceMutex.withLock {
             val session = preparedSession(modelFile, systemPrompt)
