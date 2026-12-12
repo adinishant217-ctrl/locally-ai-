@@ -16,6 +16,42 @@ object PhoneActionEngine {
     fun execute(context: Context, rawText: String): String? {
         val text = rawText.trim().lowercase(Locale.ROOT)
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val accessibility = AssistantAccessibilityService.instance
+
+        when {
+            contains(text, "go back", "press back", "back karo") ->
+                return if (accessibility?.globalAction("back") == true) "Went back."
+                else "Enable the assistant Accessibility service to use Back."
+            contains(text, "go home", "press home", "home screen kholo") ->
+                return if (accessibility?.globalAction("home") == true) "Went to the home screen."
+                else "Enable the assistant Accessibility service to use Home."
+            contains(text, "open recent apps", "show recent apps", "recent apps kholo") ->
+                return if (accessibility?.globalAction("recents") == true) "Opened recent apps."
+                else "Enable the assistant Accessibility service to open Recents."
+            contains(text, "open notifications", "show notifications", "notification kholo") ->
+                return if (accessibility?.globalAction("notifications") == true) "Opened notifications."
+                else "Enable the assistant Accessibility service to open notifications."
+            contains(text, "open quick settings", "show quick settings", "quick settings kholo") ->
+                return if (accessibility?.globalAction("quick_settings") == true) "Opened Quick Settings."
+                else "Enable the assistant Accessibility service to open Quick Settings."
+        }
+
+        val clickTarget = Regex("^(?:tap|click|press)\\s+(.+)$").find(text)?.groupValues?.get(1)
+        if (!clickTarget.isNullOrBlank()) {
+            return if (accessibility?.clickVisibleText(clickTarget) == true) {
+                "Tapped the visible control labelled '$clickTarget'."
+            } else {
+                "I couldn't find a visible clickable control named '$clickTarget'. Check Accessibility permission and ensure the target is visible."
+            }
+        }
+        if (contains(text, "scroll down", "page down", "neeche scroll karo")) {
+            return if (accessibility?.scroll(down = true) == true) "Scrolled down."
+            else "No scrollable screen was available. Check Accessibility permission."
+        }
+        if (contains(text, "scroll up", "page up", "upar scroll karo")) {
+            return if (accessibility?.scroll(down = false) == true) "Scrolled up."
+            else "No scrollable screen was available. Check Accessibility permission."
+        }
 
         if (contains(text, "volume up", "increase volume", "volume badha", "awaz badha")) {
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
