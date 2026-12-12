@@ -212,7 +212,7 @@ class MainActivity : AppCompatActivity() {
         fun field(hint: String, numeric: Boolean = true) = EditText(this).apply {
             this.hint = hint
             inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
-            singleLine = true
+            isSingleLine = true
         }
 
         val pairingPort = field("Pairing port shown by Wireless Debugging")
