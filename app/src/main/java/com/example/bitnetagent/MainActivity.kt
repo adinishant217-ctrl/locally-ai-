@@ -310,15 +310,8 @@ class MainActivity : AppCompatActivity() {
 
                 val whisper = Whisper.load(modelFile.absolutePath, useGpu = false)
                 val recognized = try {
-                    whisper.transcribe(
-                        samples,
-                        Whisper.TranscribeParams(
-                            language = null,
-                            translate = false,
-                            tokenTimestamps = false,
-                            beamSize = 1,
-                        ),
-                    ).joinToString(" ") { it.text.trim() }.trim()
+                    // Default Whisper parameters auto-detect Hindi/English speech.
+                    whisper.transcribe(samples).joinToString(" ") { it.text.trim() }.trim()
                 } finally {
                     whisper.close()
                 }
