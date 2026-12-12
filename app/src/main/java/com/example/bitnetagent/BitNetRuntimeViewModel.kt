@@ -148,6 +148,13 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /** Free the active LLM before loading a memory-heavy secondary engine such as TTS. */
+    suspend fun releaseForSecondaryWork() {
+        inferenceMutex.withLock {
+            releaseNativeRuntime()
+        }
+    }
+
     /** Stream output in small native batches so the UI can show the first words early. */
     fun streamReply(
         modelFile: File,
