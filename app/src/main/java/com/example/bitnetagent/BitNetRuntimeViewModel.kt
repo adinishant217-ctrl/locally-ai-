@@ -34,6 +34,7 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
 
     private var edgeInstance: LLMEdge? = null
     private var preparedSession: ChatSession? = null
+    private var activeModelId: AssistantModelId? = null
     private var preparation: Deferred<ChatSession>? = null
 
     @Volatile
@@ -56,11 +57,28 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
     private suspend fun preparedSession(
         modelFile: File,
         systemPrompt: String,
+        modelId: AssistantModelId,
     ): ChatSession {
+        val existing = synchronized(stateLock) {
+            if (activeModelId == modelId) preparedSession else null
+        }
+        existing?.let { return it }
+
+        // This runtime owns one native LLM session at a time. Switching specialists closes
+        // the previous native runtime before allocating the next model.
+        val mustSwitch = synchronized(stateLock) {
+            preparedSession != null || (activeModelId != null && activeModelId != modelId)
+        }
+        if (mustSwitch) releaseNativeRuntime()
+
         val task = synchronized(stateLock) {
             preparedSession?.let { return it }
             preparation ?: viewModelScope.async(Dispatchers.IO) {
-                val model = ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
+                val model = if (modelId == AssistantModelId.BITNET_REASONING) {
+                    ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
+                } else {
+                    ModelSpec.localFile(modelFile)
+                }
                 // Re-evaluate device conditions whenever a model session is created.
                 // The normal profile uses the best stable CPU micro-batch measured on the A17;
                 // warm/hot profiles trade some speed for lower heat and memory pressure.
@@ -82,6 +100,7 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
                 session.prepare()
                 synchronized(stateLock) {
                     preparedSession = session
+                    activeModelId = modelId
                     preparation = null
                 }
                 session
@@ -99,10 +118,14 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
         return task.await()
     }
 
-    suspend fun prepareChatSession(modelFile: File, systemPrompt: String) {
+    suspend fun prepareChatSession(
+        modelFile: File,
+        systemPrompt: String,
+        modelId: AssistantModelId = AssistantModelId.BITNET_REASONING,
+    ) {
         inferenceMutex.withLock {
             try {
-                preparedSession(modelFile, systemPrompt)
+                preparedSession(modelFile, systemPrompt, modelId)
             } finally {
                 if (releaseAfterInference) releaseNativeRuntime()
             }
@@ -115,8 +138,9 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
         message: String,
         maxTokens: Int,
         batchSize: Int,
+        modelId: AssistantModelId = AssistantModelId.BITNET_REASONING,
     ): String = inferenceMutex.withLock {
-        val session = preparedSession(modelFile, systemPrompt)
+        val session = preparedSession(modelFile, systemPrompt, modelId)
         try {
             session.reply(message, maxTokens = maxTokens, batchSize = batchSize)
         } finally {
@@ -130,9 +154,10 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
         systemPrompt: String,
         message: String,
         batchSize: Int = 1,
+        modelId: AssistantModelId = AssistantModelId.BITNET_REASONING,
     ): Flow<TextStreamEvent> = flow {
         inferenceMutex.withLock {
-            val session = preparedSession(modelFile, systemPrompt)
+            val session = preparedSession(modelFile, systemPrompt, modelId)
             try {
                 session.stream(message, batchSize = batchSize).collect { event -> emit(event) }
             } finally {
@@ -165,6 +190,7 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
     private fun releaseNativeRuntime() {
         val oldEdge = synchronized(stateLock) {
             preparedSession = null
+            activeModelId = null
             preparation?.cancel(CancellationException("Released for Android memory pressure"))
             preparation = null
             edgeInstance.also { edgeInstance = null }
