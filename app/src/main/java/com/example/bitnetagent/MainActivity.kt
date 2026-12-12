@@ -17,6 +17,7 @@ import io.aatricks.llmedge.model.ModelSpec
 import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
+import io.aatricks.llmedge.text.TextStreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,8 +53,9 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val systemPrompt =
-        "You are a helpful, accurate offline phone assistant. Be concise, answer naturally, " +
-            "and admit uncertainty. You cannot access the internet or control phone apps yet."
+        "You are a fast, concise offline phone assistant. Answer directly in one or two short " +
+            "sentences unless the user asks for detail. Do not show internal reasoning. " +
+            "Admit uncertainty. You cannot access the internet or control phone apps yet."
 
     private fun cachedBitNetFile(): File =
         File(
@@ -218,11 +220,30 @@ class MainActivity : AppCompatActivity() {
 
                 renderTranscript("BitNet is thinking…")
                 val startedAt = SystemClock.elapsedRealtime()
-                val answer = runtime.reply(modelFile, systemPrompt, message, maxTokens = 64, batchSize = 12)
+                var firstTokenSeconds: Double? = null
+                transcript.append("BitNet: ")
+                renderTranscript("Waiting for the first words…")
+                runtime.streamReply(modelFile, systemPrompt, message, batchSize = 4).collect { event ->
+                    when (event) {
+                        is TextStreamEvent.Chunk -> {
+                            if (firstTokenSeconds == null) {
+                                firstTokenSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
+                            }
+                            transcript.append(event.value)
+                            renderTranscript()
+                        }
+                        is TextStreamEvent.Started, is TextStreamEvent.Completed -> Unit
+                    }
+                }
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
-                transcript.append("BitNet: ").append(answer.trim()).append("\n")
-                    .append(String.format(Locale.US, "Generated in %.1f seconds", elapsedSeconds))
-                    .append("\n\n")
+                transcript.append("\\n")
+                    .append(String.format(
+                        Locale.US,
+                        "First words: %.1f s · Complete: %.1f s",
+                        firstTokenSeconds ?: elapsedSeconds,
+                        elapsedSeconds,
+                    ))
+                    .append("\\n\\n")
                 renderTranscript()
             } catch (cancelled: CancellationException) {
                 throw cancelled
