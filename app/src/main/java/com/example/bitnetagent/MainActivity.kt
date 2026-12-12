@@ -161,6 +161,42 @@ class MainActivity : AppCompatActivity() {
         runtime.prepareChatSession(modelFile, systemPrompt)
     }
 
+    private fun showAdbActionsDialog() {
+        val actions = arrayOf(
+            "Read device model",
+            "Battery diagnostics",
+            "Memory diagnostics",
+            "List installed third-party apps",
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Wireless ADB tools")
+            .setItems(actions) { _, which ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val result = runCatching {
+                        when (which) {
+                            0 -> adbController.readDeviceModel()
+                            1 -> adbController.readBatteryDiagnostics()
+                            2 -> adbController.readMemoryDiagnostics()
+                            3 -> adbController.listThirdPartyPackages()
+                            else -> "Unsupported diagnostic."
+                        }
+                    }.fold(
+                        onSuccess = { it },
+                        onFailure = { "ADB diagnostic failed: ${it.message ?: it.javaClass.simpleName}" },
+                    )
+                    transcript.append("ADB: ").append(result).append("\\n\\n")
+                    renderTranscript()
+                }
+            }
+            .setNeutralButton("Disconnect") { _, _ ->
+                adbController.close()
+                buttonAdb.text = "Wireless ADB"
+                renderTranscript("Wireless ADB disconnected.")
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun showAdbPairingDialog() {
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -240,6 +276,7 @@ class MainActivity : AppCompatActivity() {
             val active = responseJob
             if (active?.isActive == true) {
                 active.cancel(CancellationException("Interrupted by user"))
+                speakNextResponse = false
                 setBusy(false)
             } else return
         }
@@ -373,7 +410,7 @@ class MainActivity : AppCompatActivity() {
             "thanks", "thank you", "thanks a lot" -> "You're welcome!"
             "who are you", "what are you" -> "I'm your offline BitNet assistant, running on your phone."
             "what can you do", "help" ->
-                "I can answer questions offline and handle calculations. Phone controls and app actions aren't connected yet."
+                "I can answer offline, write and explain code, search the live web, calculate, open apps, adjust media volume, set alarms, and use optional Accessibility and Wireless ADB tools after you enable them."
             else -> null
         }
     }
@@ -475,6 +512,7 @@ class MainActivity : AppCompatActivity() {
         renderTranscript("Preparing BitNet…")
 
         responseJob = lifecycleScope.launch(Dispatchers.IO) {
+            runOnUiThread { buttonMic.text = "Interrupt / Speak" }
             try {
                 val fastReply = fastReplyFor(message)
                 if (fastReply != null) {
