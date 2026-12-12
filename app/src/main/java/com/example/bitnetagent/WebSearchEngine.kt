@@ -2,6 +2,9 @@ package com.example.bitnetagent
 
 import android.text.Html
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URI
@@ -26,11 +29,15 @@ object WebSearchEngine {
         val links = parseResultLinks(html).distinctBy { it.first }.take(MAX_RESULTS)
         if (links.isEmpty()) return@withContext emptyList()
         val snippets = parseSnippets(html)
-        links.mapIndexed { index, (url, title) ->
-            val pageText = runCatching { fetchPageText(url) }.getOrDefault("")
-            val fallback = snippets.getOrNull(index).orEmpty()
-            WebSearchSource(title.ifBlank { url }, url, pageText.ifBlank { fallback }.take(MAX_EXTRACT_CHARS))
-        }.filter { it.content.isNotBlank() }
+        coroutineScope {
+            links.mapIndexed { index, (url, title) ->
+                async(Dispatchers.IO) {
+                    val pageText = runCatching { fetchPageText(url) }.getOrDefault("")
+                    val fallback = snippets.getOrNull(index).orEmpty()
+                    WebSearchSource(title.ifBlank { url }, url, pageText.ifBlank { fallback }.take(MAX_EXTRACT_CHARS))
+                }
+            }.awaitAll().filter { it.content.isNotBlank() }
+        }
     }
 
     private fun parseResultLinks(html: String): List<Pair<String, String>> {
