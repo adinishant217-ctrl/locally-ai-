@@ -19,6 +19,7 @@ import io.aatricks.llmedge.text.TextModelOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.util.Locale
 
@@ -32,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var edge: LLMEdge
     private lateinit var chatSession: ChatSession
     private var modelPrepared = false
+    private val modelInitMutex = Mutex()
     private var requestInFlight = false
     private val transcript = StringBuilder()
 
@@ -79,6 +81,56 @@ class MainActivity : AppCompatActivity() {
         buttonSend.setOnClickListener { sendMessage() }
         buttonCpuBenchmark.setOnClickListener { runCpuBenchmark() }
         buttonGpuBenchmark.setOnClickListener { runGpuBenchmark() }
+        prewarmCachedModelInBackground()
+    }
+
+    /** Prepare a cached model off the UI thread so opening the app never waits for inference setup. */
+    private fun prewarmCachedModelInBackground() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cached = cachedBitNetFile()
+            if (!cached.isFile || !cached.canRead() || cached.length() <= 100L * 1024L * 1024L) {
+                renderTranscript("Ready. Download BitNet once when you send your first message; after that it can work offline.")
+                return@launch
+            }
+            try {
+                renderTranscript("Warming up your downloaded BitNet model in the background…")
+                prepareChatSessionIfNeeded()
+                renderTranscript("BitNet is ready. Ask me anything.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                renderTranscript("Model warm-up was deferred. It will retry when you send a message.")
+            } catch (error: LinkageError) {
+                renderTranscript("Native model warm-up was deferred. It will retry when you send a message.")
+            }
+        }
+    }
+
+    /** Prevent startup warm-up and the first user request from loading the model twice. */
+    private suspend fun prepareChatSessionIfNeeded() {
+        modelInitMutex.lock()
+        try {
+            if (modelPrepared) return
+            val modelFile = ensureLocalModel()
+            chatSession = createLocalChatSession(modelFile)
+            chatSession.prepare()
+            modelPrepared = true
+        } finally {
+            modelInitMutex.unlock()
+        }
+    }
+
+    private fun fastReplyFor(message: String): String? {
+        val normalized = message.trim().lowercase(Locale.ROOT).replace(Regex("[.!?]+$"), "")
+        return when (normalized) {
+            "hi", "hello", "hey", "hey there", "good morning", "good afternoon", "good evening" ->
+                "Hey! I'm here. What do you need?"
+            "thanks", "thank you", "thanks a lot" -> "You're welcome!"
+            "who are you", "what are you" -> "I'm your offline BitNet assistant, running on your phone."
+            "what can you do", "help" ->
+                "I can answer questions offline and handle calculations. Phone controls and app actions aren't connected yet."
+            else -> null
+        }
     }
 
     private fun optionsFor(profile: BenchmarkProfile) = TextModelOptions(
@@ -158,6 +210,13 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
+                val fastReply = fastReplyFor(message)
+                if (fastReply != null) {
+                    transcript.append("Assistant: ").append(fastReply).append("\n\n")
+                    renderTranscript()
+                    return@launch
+                }
+
                 val calculation = ArithmeticEvaluator.answerFor(message)
                 if (calculation != null) {
                     transcript.append(calculation).append("\n\n")
@@ -165,17 +224,12 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                if (!modelPrepared) {
-                    val modelFile = ensureLocalModel()
-                    renderTranscript("Loading BitNet into memory…")
-                    chatSession = createLocalChatSession(modelFile)
-                    chatSession.prepare()
-                    modelPrepared = true
-                }
+                if (!modelPrepared) renderTranscript("Preparing BitNet…")
+                prepareChatSessionIfNeeded()
 
                 renderTranscript("BitNet is thinking…")
                 val startedAt = SystemClock.elapsedRealtime()
-                val answer = chatSession.reply(message, maxTokens = 128, batchSize = 12)
+                val answer = chatSession.reply(message, maxTokens = 64, batchSize = 12)
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                 transcript.append("BitNet: ").append(answer.trim()).append("\n")
                     .append(String.format(Locale.US, "Generated in %.1f seconds", elapsedSeconds))
