@@ -42,7 +42,7 @@ android {
 
     packaging {
         resources {
-            excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"
+            excludes += "META-INF/versions/**"
             pickFirsts += "META-INF/LICENSE.md"
         }
         jniLibs {
