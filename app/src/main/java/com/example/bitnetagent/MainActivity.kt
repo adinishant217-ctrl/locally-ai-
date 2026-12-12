@@ -1,6 +1,7 @@
 package com.example.bitnetagent
 
 import android.os.Bundle
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -50,7 +51,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var runtime: BitNetRuntimeViewModel
     private lateinit var adbController: WirelessAdbController
     private lateinit var memoryStore: ConversationMemoryStore
+    private lateinit var ttsEngine: SupertonicTtsEngine
     private var requestInFlight = false
+    @Volatile private var speakNextResponse = false
     @Volatile private var stopRecordingRequested = false
     @Volatile private var isCapturingAudio = false
     private var recordingJob: Job? = null
@@ -81,7 +84,7 @@ class MainActivity : AppCompatActivity() {
 
     private val systemPrompt =
         "You are a fast, concise offline phone assistant. Answer directly in no more than about 45 words unless the user asks for detail. Do not show internal reasoning. " +
-            "Admit uncertainty. You cannot access the internet or control phone apps yet."
+            "Admit uncertainty. Use only tools actually available in this app; never claim an action succeeded unless it did."
 
     private fun cachedBitNetFile(): File =
         File(
@@ -104,13 +107,16 @@ class MainActivity : AppCompatActivity() {
         runtime = ViewModelProvider(this)[BitNetRuntimeViewModel::class.java]
         adbController = WirelessAdbController(this)
         memoryStore = ConversationMemoryStore(this)
+        ttsEngine = SupertonicTtsEngine(this)
         memoryStore.recent().forEach { item ->
             val speaker = if (item.role == "user") "You" else "Assistant"
             transcript.append(speaker).append(": ").append(item.content).append("\\n\\n")
         }
-        textViewResponse.text =
-            "Your conversations run locally with Microsoft BitNet.\n\n" +
-                "Checking for your downloaded model. Internet is only needed for the first download."
+        textViewResponse.text = if (transcript.isNotEmpty()) {
+            transcript.toString()
+        } else {
+            "Your assistant runs locally. Selected model assets are bundled with this build."
+        }
         buttonSend.setOnClickListener { sendMessage() }
         buttonMic.setOnClickListener { toggleVoiceCapture() }
         buttonAdb.setOnClickListener { showAdbPairingDialog() }
@@ -321,6 +327,7 @@ class MainActivity : AppCompatActivity() {
                     renderTranscript("I couldn't recognize that. Try speaking a little more clearly.")
                 } else {
                     runOnUiThread {
+                        speakNextResponse = true
                         editTextPrompt.setText(recognized)
                         editTextPrompt.setSelection(recognized.length)
                         sendMessage()
@@ -470,6 +477,7 @@ class MainActivity : AppCompatActivity() {
                     transcript.append("Phone: ").append(phoneActionResult).append("\\n\\n")
                     memoryStore.add("assistant", phoneActionResult)
                     renderTranscript()
+                    speakIfRequested(phoneActionResult)
                     return@launch
                 }
 
@@ -549,6 +557,7 @@ class MainActivity : AppCompatActivity() {
                     ))
                     .append("\n\n")
                 renderTranscript()
+                speakIfRequested(responseBuffer.toString())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -570,6 +579,21 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 setBusy(false)
             }
+        }
+    }
+
+    private suspend fun speakIfRequested(text: String) {
+        if (!speakNextResponse || text.isBlank()) return
+        speakNextResponse = false
+        try {
+            renderTranscript("Preparing offline Hindi/English voice…")
+            // Do not keep a large text model resident while the speech model is active.
+            runtime.releaseForSecondaryWork()
+            ttsEngine.speak(text.take(1200))
+        } catch (error: Exception) {
+            renderTranscript("Offline voice output failed: ${error.message ?: error.javaClass.simpleName}")
+        } catch (error: LinkageError) {
+            renderTranscript("Speech runtime could not start: ${error.message ?: error.javaClass.simpleName}")
         }
     }
 
@@ -754,6 +778,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::adbController.isInitialized) adbController.close()
+        if (::memoryStore.isInitialized) memoryStore.close()
         super.onDestroy()
     }
 }
