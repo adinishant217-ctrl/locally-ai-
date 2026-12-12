@@ -19,7 +19,7 @@ jobs:
   build:
     name: Build Android debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -39,6 +39,9 @@ jobs:
         run: |
           java -version
           gradle --version
+
+      - name: Download bundled local models
+        run: bash scripts/download_bundled_models.sh
 
       - name: Build and run unit tests
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
