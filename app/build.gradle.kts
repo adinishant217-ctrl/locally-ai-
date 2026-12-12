@@ -8,6 +8,11 @@ android {
     compileSdk = 35
     ndkVersion = "26.1.10909125"
 
+    // GGUF model weights are already compressed; avoid spending CI time recompressing them.
+    androidResources {
+        noCompress += listOf("gguf")
+    }
+
     defaultConfig {
         applicationId = "com.example.bitnetagent"
         minSdk = 30
