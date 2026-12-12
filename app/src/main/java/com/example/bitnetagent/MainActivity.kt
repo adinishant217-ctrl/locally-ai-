@@ -479,7 +479,7 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val routedTask = AssistantTaskRouter.classify(message)
+                val routedTask = InDimIntentClassifier.classify(this@MainActivity, message)
                 val requestedModelId = when (routedTask.task) {
                     AssistantTask.WRITING -> AssistantModelId.SMALL_WRITER
                     AssistantTask.CODING -> AssistantModelId.CODER
@@ -772,6 +772,9 @@ class MainActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (::runtime.isInitialized) runtime.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
+            InDimIntentClassifier.release()
+        }
     }
 
     override fun onDestroy() {
