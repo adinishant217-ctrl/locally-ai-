@@ -40,7 +40,6 @@ class WirelessAdbController(context: Context) : Closeable {
             host = host,
             port = connectionPort,
             keyProvider = keyProvider,
-            handshakeTimeoutMs = 15_000,
         )
         val device = client!!.shell("getprop ro.product.model").stdoutText.trim()
         check(device.isNotBlank()) { "ADB connected but device identification returned no result." }
