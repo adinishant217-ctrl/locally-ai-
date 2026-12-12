@@ -11,7 +11,6 @@ import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -94,7 +93,11 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
 
     suspend fun prepareChatSession(modelFile: File, systemPrompt: String) {
         inferenceMutex.withLock {
-            preparedSession(modelFile, systemPrompt)
+            try {
+                preparedSession(modelFile, systemPrompt)
+            } finally {
+                if (releaseAfterInference) releaseNativeRuntime()
+            }
         }
     }
 
