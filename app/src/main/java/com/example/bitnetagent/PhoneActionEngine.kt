@@ -4,10 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
-import android.view.WindowManager
 import android.provider.AlarmClock
 import android.content.pm.PackageManager
-import android.net.Uri
 import java.util.Locale
 
 /**
