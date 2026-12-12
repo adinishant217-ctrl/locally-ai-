@@ -14,6 +14,7 @@ import io.aatricks.llmedge.LLMEdge
 import io.aatricks.llmedge.runtime.CpuTopology
 import io.aatricks.llmedge.model.ModelPresets
 import io.aatricks.llmedge.model.ModelSpec
+import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import kotlinx.coroutines.CancellationException
