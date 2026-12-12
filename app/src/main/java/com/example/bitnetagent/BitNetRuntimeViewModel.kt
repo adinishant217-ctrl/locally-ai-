@@ -10,10 +10,14 @@ import io.aatricks.llmedge.model.ModelSpec
 import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
+import io.aatricks.llmedge.text.TextStreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -113,6 +117,23 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
             session.reply(message, maxTokens = maxTokens, batchSize = batchSize)
         } finally {
             if (releaseAfterInference) releaseNativeRuntime()
+        }
+    }
+
+    /** Stream output in small native batches so the UI can show the first words early. */
+    fun streamReply(
+        modelFile: File,
+        systemPrompt: String,
+        message: String,
+        batchSize: Int = 4,
+    ): Flow<TextStreamEvent> = flow {
+        inferenceMutex.withLock {
+            val session = preparedSession(modelFile, systemPrompt)
+            try {
+                session.stream(message, batchSize = batchSize).collect { event -> emit(event) }
+            } finally {
+                if (releaseAfterInference) releaseNativeRuntime()
+            }
         }
     }
 
