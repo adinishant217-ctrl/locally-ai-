@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var responseScroll: ScrollView
     private lateinit var runtime: BitNetRuntimeViewModel
     private lateinit var adbController: WirelessAdbController
+    private lateinit var memoryStore: ConversationMemoryStore
     private var requestInFlight = false
     @Volatile private var stopRecordingRequested = false
     @Volatile private var isCapturingAudio = false
@@ -102,6 +103,11 @@ class MainActivity : AppCompatActivity() {
 
         runtime = ViewModelProvider(this)[BitNetRuntimeViewModel::class.java]
         adbController = WirelessAdbController(this)
+        memoryStore = ConversationMemoryStore(this)
+        memoryStore.recent().forEach { item ->
+            val speaker = if (item.role == "user") "You" else "Assistant"
+            transcript.append(speaker).append(": ").append(item.content).append("\\n\\n")
+        }
         textViewResponse.text =
             "Your conversations run locally with Microsoft BitNet.\n\n" +
                 "Checking for your downloaded model. Internet is only needed for the first download."
@@ -449,6 +455,7 @@ class MainActivity : AppCompatActivity() {
                 val phoneActionResult = PhoneActionEngine.execute(this@MainActivity, message)
                 if (phoneActionResult != null) {
                     transcript.append("Phone: ").append(phoneActionResult).append("\\n\\n")
+                    memoryStore.add("assistant", phoneActionResult)
                     renderTranscript()
                     return@launch
                 }
@@ -497,6 +504,7 @@ class MainActivity : AppCompatActivity() {
                 var firstTokenSeconds: Double? = null
                 transcript.append("$modelName: ")
                 renderTranscript("Waiting for the first words…")
+                val responseBuffer = StringBuilder()
                 runtime.streamReply(
                     modelFile = modelFile,
                     systemPrompt = activePrompt,
@@ -510,11 +518,13 @@ class MainActivity : AppCompatActivity() {
                                 firstTokenSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                             }
                             transcript.append(event.value)
+                            responseBuffer.append(event.value)
                             renderTranscript()
                         }
                         is TextStreamEvent.Started, is TextStreamEvent.Completed -> Unit
                     }
                 }
+                memoryStore.add("assistant", responseBuffer.toString())
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                 transcript.append("\n")
                     .append(String.format(
