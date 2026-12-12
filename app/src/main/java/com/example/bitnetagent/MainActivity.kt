@@ -370,6 +370,13 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
+                val phoneActionResult = PhoneActionEngine.execute(this@MainActivity, message)
+                if (phoneActionResult != null) {
+                    transcript.append("Phone: ").append(phoneActionResult).append("\\n\\n")
+                    renderTranscript()
+                    return@launch
+                }
+
                 val routedTask = AssistantTaskRouter.classify(message)
                 val requestedModelId = when (routedTask.task) {
                     AssistantTask.WRITING -> AssistantModelId.SMALL_WRITER
