@@ -10,7 +10,7 @@ android {
 
     // GGUF model weights are already compressed; avoid spending CI time recompressing them.
     androidResources {
-        noCompress += listOf("gguf")
+        noCompress += listOf("gguf", "onnx", "bin")
     }
 
     defaultConfig {
@@ -48,6 +48,7 @@ android {
 dependencies {
     implementation("io.github.aatricks:llmedge:0.4.7.2")
     implementation("io.github.rhythmcache:adb-kt:1.0.0")
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
