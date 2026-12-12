@@ -57,9 +57,16 @@ kotlin {
 // adb-kt and other native dependencies can bring two BC generations into the app.
 // Keep the modern provider and remove the legacy artifact from every configuration.
 configurations.configureEach {
-    exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
-    exclude(group = "org.bouncycastle", module = "bcpkix-jdk15to18")
-    exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
+    // Map the legacy JDK15-18 artifacts to the equivalent modern JDK18+ artifacts.
+    // Keeping both generations causes duplicate org.bouncycastle.* classes at D8 time.
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("org.bouncycastle:bcprov-jdk15to18"))
+            .using(module("org.bouncycastle:bcprov-jdk18on:1.85"))
+        substitute(module("org.bouncycastle:bcpkix-jdk15to18"))
+            .using(module("org.bouncycastle:bcpkix-jdk18on:1.85"))
+        substitute(module("org.bouncycastle:bcutil-jdk15to18"))
+            .using(module("org.bouncycastle:bcutil-jdk18on:1.85"))
+    }
 }
 
 dependencies {
