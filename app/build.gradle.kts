@@ -79,7 +79,7 @@ dependencies {
     implementation("io.github.aatricks:llmedge:0.4.7.2")
     implementation("com.github.rhythmcache:adb-kt:1.0.13")
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
