@@ -61,18 +61,22 @@ class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(applic
             preparedSession?.let { return it }
             preparation ?: viewModelScope.async(Dispatchers.IO) {
                 val model = ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
+                // Re-evaluate device conditions whenever a model session is created.
+                // The normal profile uses the best stable CPU micro-batch measured on the A17;
+                // warm/hot profiles trade some speed for lower heat and memory pressure.
+                val budget = DeviceResourcePolicy.current(getApplication())
                 val session = edge.text.session(
                     model = model,
                     memory = ConversationWindow(maxTurns = 3, maxTokens = 1000),
                     systemPrompt = systemPrompt,
                     options = TextModelOptions(
-                        contextSize = 1536L,
-                        numThreads = 4,
-                        generationThreads = 2,
+                        contextSize = budget.contextTokens,
+                        numThreads = budget.promptThreads,
+                        generationThreads = budget.generationThreads,
                         temperature = 0.7f,
                         useVulkan = false,
                         useFlashAttention = true,
-                        nUbatch = 128,
+                        nUbatch = budget.microBatch,
                     ),
                 )
                 session.prepare()
