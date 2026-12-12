@@ -101,3 +101,23 @@ if [[ ! -s "$SHERPA_AAR" ]]; then
 fi
 test "$(stat -c%s "$SHERPA_AAR")" -gt 50000000
 sha256sum "$SHERPA_AAR"
+
+download_model \
+  "indim-intent-model.onnx" \
+  "https://huggingface.co/CobuildX-AI/cbx-indim-intent-classifier-32M/resolve/main/onnx/model.onnx" \
+  100000000
+
+download_model \
+  "indim-tokenizer.json" \
+  "https://huggingface.co/CobuildX-AI/cbx-indim-intent-classifier-32M/resolve/main/tokenizer.json" \
+  1000000
+
+download_model \
+  "indim-cbx_config.json" \
+  "https://huggingface.co/CobuildX-AI/cbx-indim-intent-classifier-32M/resolve/main/cbx_config.json" \
+  1000
+
+download_model \
+  "indim-config.json" \
+  "https://huggingface.co/CobuildX-AI/cbx-indim-intent-classifier-32M/resolve/main/config.json" \
+  1000
