@@ -37,8 +37,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.selects.onAwait
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
@@ -703,15 +701,16 @@ class MainActivity : AppCompatActivity() {
                         }
                     }.getOrNull()
                 }
-                val playbackJob = async(Dispatchers.IO) {
+                val playbackJob = launch(Dispatchers.IO) {
                     ttsEngine.speak(text.take(1200))
                 }
-                val interrupted = select<Boolean> {
-                    playbackJob.onAwait { false }
-                    detected.onAwait { true }
+                // Completing this signal immediately cancels playback; capture continues
+                // until the user's utterance ends, then Whisper transcribes it.
+                detected.invokeOnCompletion { cause ->
+                    if (cause == null) playbackJob.cancel()
                 }
-                if (interrupted) {
-                    playbackJob.cancelAndJoin()
+                playbackJob.join()
+                if (detected.isCompleted && !detected.isCancelled) {
                     captureJob.await()
                 } else {
                     captureJob.cancelAndJoin()
