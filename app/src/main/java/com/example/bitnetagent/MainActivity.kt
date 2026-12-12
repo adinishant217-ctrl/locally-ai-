@@ -33,6 +33,11 @@ import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import io.aatricks.llmedge.text.TextStreamEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var isCapturingAudio = false
     private var recordingJob: Job? = null
     @Volatile private var responseJob: Job? = null
+    @Volatile private var pendingVoiceTranscript: String? = null
 
     private val microphonePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -663,8 +669,17 @@ class MainActivity : AppCompatActivity() {
                     .append("\n\n")
                 renderTranscript("This device/runtime combination needs troubleshooting.")
             } finally {
+                val followUp = pendingVoiceTranscript
+                pendingVoiceTranscript = null
                 responseJob = null
                 setBusy(false)
+                if (!followUp.isNullOrBlank()) {
+                    runOnUiThread {
+                        editTextPrompt.setText(followUp)
+                        speakNextResponse = true
+                        sendMessage()
+                    }
+                }
             }
         }
     }
@@ -673,16 +688,64 @@ class MainActivity : AppCompatActivity() {
         if (!speakNextResponse || text.isBlank()) return
         speakNextResponse = false
         try {
-            renderTranscript("Preparing offline Hindi/English voice…")
+            renderTranscript("Speaking offline. You can interrupt naturally by speaking…")
             // Do not keep a large text model resident while the speech model is active.
             runtime.releaseForSecondaryWork()
-            ttsEngine.speak(text.take(1200))
+
+            val interruptedSamples = coroutineScope {
+                val detected = CompletableDeferred<Unit>()
+                val captureJob = async(Dispatchers.IO) {
+                    runCatching {
+                        VoiceBargeInController(this@MainActivity).captureSpeech {
+                            detected.complete(Unit)
+                            renderTranscript("I heard you. Finish your sentence…")
+                        }
+                    }.getOrNull()
+                }
+                val playbackJob = async(Dispatchers.IO) {
+                    ttsEngine.speak(text.take(1200))
+                }
+                val interrupted = select<Boolean> {
+                    playbackJob.onAwait { false }
+                    detected.onAwait { true }
+                }
+                if (interrupted) {
+                    playbackJob.cancelAndJoin()
+                    captureJob.await()
+                } else {
+                    captureJob.cancelAndJoin()
+                    null
+                }
+            }
+
+            if (interruptedSamples != null) {
+                val recognized = transcribeSamples(interruptedSamples)
+                if (recognized.isNotBlank()) {
+                    transcript.append("You (interrupted): ").append(recognized).append("\\n\\n")
+                    memoryStore.add("user", recognized)
+                    pendingVoiceTranscript = recognized
+                    renderTranscript("Preparing your interrupted request…")
+                } else {
+                    renderTranscript("I heard you, but couldn't recognize the interruption. Tap Mic to try again.")
+                }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             renderTranscript("Offline voice output failed: ${error.message ?: error.javaClass.simpleName}")
         } catch (error: LinkageError) {
             renderTranscript("Speech runtime could not start: ${error.message ?: error.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun transcribeSamples(samples: FloatArray): String = withContext(Dispatchers.IO) {
+        val modelFile = VoiceAssetInstaller.installWhisperBase(this@MainActivity)
+            ?: throw IllegalStateException("Bundled Whisper speech model is missing.")
+        val whisper = Whisper.load(modelFile.absolutePath, useGpu = false)
+        try {
+            whisper.transcribe(samples).joinToString(" ") { it.text.trim() }.trim()
+        } finally {
+            whisper.close()
         }
     }
 
