@@ -48,7 +48,7 @@ android {
         jniLibs {
             // Sherpa-ONNX bundles the same ONNX Runtime native library as the
             // explicit ONNX Runtime dependency used by the InDIM classifier.
-            pickFirsts += "lib/arm64-v8a/libonnxruntime.so"
+            pickFirsts += "**/libonnxruntime.so"
         }
     }
 
