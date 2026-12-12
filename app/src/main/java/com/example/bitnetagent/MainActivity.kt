@@ -54,8 +54,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val systemPrompt =
-        "You are a fast, concise offline phone assistant. Answer directly in one or two short " +
-            "sentences unless the user asks for detail. Do not show internal reasoning. " +
+        "You are a fast, concise offline phone assistant. Answer directly in no more than about 45 words unless the user asks for detail. Do not show internal reasoning. " +
             "Admit uncertainty. You cannot access the internet or control phone apps yet."
 
     private fun cachedBitNetFile(): File =
@@ -224,7 +223,7 @@ class MainActivity : AppCompatActivity() {
                 var firstTokenSeconds: Double? = null
                 transcript.append("BitNet: ")
                 renderTranscript("Waiting for the first words…")
-                runtime.streamReply(modelFile, systemPrompt, message, batchSize = 4).collect { event ->
+                runtime.streamReply(modelFile, systemPrompt, message, batchSize = 1).collect { event ->
                     when (event) {
                         is TextStreamEvent.Chunk -> {
                             if (firstTokenSeconds == null) {
