@@ -354,6 +354,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Adds a short, bounded local history window after process restarts. */
+    private fun promptWithLocalMemory(basePrompt: String): String {
+        val recent = memoryStore.recent(8).let { messages ->
+            if (messages.lastOrNull()?.role == "user") messages.dropLast(1) else messages
+        }
+        if (recent.isEmpty()) return basePrompt
+        val memoryText = recent.takeLast(6).joinToString("\\n") { item ->
+            val role = if (item.role == "user") "User" else "Assistant"
+            "$role: ${item.content.take(500)}"
+        }
+        return basePrompt + "\\n\\nRecent local conversation context (use only when relevant):\\n" + memoryText
+    }
+
     private fun optionsFor(profile: BenchmarkProfile) = TextModelOptions(
         contextSize = 1536L,
         numThreads = profile.promptThreads,
@@ -494,6 +507,7 @@ class MainActivity : AppCompatActivity() {
                     AssistantModelId.BITNET_REASONING -> systemPrompt
                 }
                 val modelName = AssistantModelCatalog.descriptor(activeModelId).displayName
+                val promptWithMemory = promptWithLocalMemory(activePrompt)
                 if (activeModelId != requestedModelId) {
                     transcript.append("Router: specialist asset unavailable; using BitNet fallback.\\n")
                 } else {
@@ -507,7 +521,7 @@ class MainActivity : AppCompatActivity() {
                 val responseBuffer = StringBuilder()
                 runtime.streamReply(
                     modelFile = modelFile,
-                    systemPrompt = activePrompt,
+                    systemPrompt = promptWithMemory,
                     message = message,
                     batchSize = 1,
                     modelId = activeModelId,
