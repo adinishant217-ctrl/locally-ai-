@@ -28,6 +28,7 @@ data class AssistantModelDescriptor(
     val license: String,
     val huggingFaceRepo: String,
     val huggingFaceFile: String,
+    val assetPath: String,
 )
 
 object AssistantModelCatalog {
@@ -42,6 +43,7 @@ object AssistantModelCatalog {
             license = "Check upstream model card",
             huggingFaceRepo = "tdh111/bitnet-b1.58-2B-4T-GGUF",
             huggingFaceFile = "bitnet1582b4t-iq2_bn.gguf",
+            assetPath = "models/bitnet1582b4t-iq2_bn.gguf",
         ),
         AssistantModelDescriptor(
             id = AssistantModelId.SMALL_WRITER,
@@ -53,6 +55,7 @@ object AssistantModelCatalog {
             license = "Apache-2.0",
             huggingFaceRepo = "tensorblock/SmolLM2-360M-Instruct-GGUF",
             huggingFaceFile = "SmolLM2-360M-Instruct-Q2_K.gguf",
+            assetPath = "models/SmolLM2-360M-Instruct-Q2_K.gguf",
         ),
         AssistantModelDescriptor(
             id = AssistantModelId.CODER,
@@ -64,6 +67,7 @@ object AssistantModelCatalog {
             license = "Apache-2.0",
             huggingFaceRepo = "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
             huggingFaceFile = "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            assetPath = "models/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
         ),
         AssistantModelDescriptor(
             id = AssistantModelId.SEARCH_HELPER,
@@ -75,6 +79,7 @@ object AssistantModelCatalog {
             license = "Apache-2.0",
             huggingFaceRepo = "tensorblock/Qwen_Qwen3-0.6B-GGUF",
             huggingFaceFile = "Qwen3-0.6B-Q2_K.gguf",
+            assetPath = "models/Qwen3-0.6B-Q2_K.gguf",
         ),
     )
 
