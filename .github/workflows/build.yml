@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: locally-ai-a17-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
