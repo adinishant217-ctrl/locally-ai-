@@ -155,6 +155,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun ensureLocalModel(): File {
+        // Prefer the model bundled into this APK. Keep the existing one-time downloader
+        // only as a compatibility fallback for older APKs without bundled assets.
+        BundledModelInstaller.installIfBundled(
+            this,
+            AssistantModelId.BITNET_REASONING,
+        )?.let { return it }
+
         val cached = cachedBitNetFile()
         if (cached.isFile && cached.canRead() && cached.length() > 100L * 1024L * 1024L) {
             return cached
@@ -215,15 +222,57 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                if (!runtime.isPrepared) renderTranscript("Preparing BitNet…")
-                val modelFile = ensureLocalModel()
+                val routedTask = AssistantTaskRouter.classify(message)
+                val requestedModelId = when (routedTask.task) {
+                    AssistantTask.WRITING -> AssistantModelId.SMALL_WRITER
+                    AssistantTask.CODING -> AssistantModelId.CODER
+                    AssistantTask.WEB_SEARCH -> AssistantModelId.SEARCH_HELPER
+                    AssistantTask.PHONE_CONTROL,
+                    AssistantTask.GENERAL_REASONING -> AssistantModelId.BITNET_REASONING
+                }
 
-                renderTranscript("BitNet is thinking…")
+                // Install only the selected specialist from APK assets. Other model weights
+                // remain on storage inside the APK and do not occupy RAM.
+                val specialistFile = if (requestedModelId != AssistantModelId.BITNET_REASONING) {
+                    BundledModelInstaller.installIfBundled(this@MainActivity, requestedModelId)
+                } else {
+                    null
+                }
+                val activeModelId = if (requestedModelId == AssistantModelId.BITNET_REASONING ||
+                    specialistFile == null
+                ) {
+                    AssistantModelId.BITNET_REASONING
+                } else {
+                    requestedModelId
+                }
+                val modelFile = specialistFile ?: ensureLocalModel()
+                val activePrompt = when (activeModelId) {
+                    AssistantModelId.SMALL_WRITER ->
+                        "You are a concise everyday writing assistant. Handle short messages, rewriting, grammar, translation and summaries. Preserve the user's meaning and language."
+                    AssistantModelId.CODER ->
+                        "You are a careful coding assistant. Give correct, compact code and explain important changes. Never claim code was executed unless it actually was."
+                    AssistantModelId.SEARCH_HELPER ->
+                        "You help prepare search queries and summarize search material supplied by the user. You do not have direct internet access in this app yet; never invent current facts or pretend you searched."
+                    AssistantModelId.BITNET_REASONING -> systemPrompt
+                }
+                val modelName = AssistantModelCatalog.descriptor(activeModelId).displayName
+                if (activeModelId != requestedModelId) {
+                    transcript.append("Router: specialist asset unavailable; using BitNet fallback.\\n")
+                } else {
+                    transcript.append("Router: ${routedTask.task} → $modelName.\\n")
+                }
+                renderTranscript("$modelName is preparing…")
                 val startedAt = SystemClock.elapsedRealtime()
                 var firstTokenSeconds: Double? = null
-                transcript.append("BitNet: ")
+                transcript.append("$modelName: ")
                 renderTranscript("Waiting for the first words…")
-                runtime.streamReply(modelFile, systemPrompt, message, batchSize = 1).collect { event ->
+                runtime.streamReply(
+                    modelFile = modelFile,
+                    systemPrompt = activePrompt,
+                    message = message,
+                    batchSize = 1,
+                    modelId = activeModelId,
+                ).collect { event ->
                     when (event) {
                         is TextStreamEvent.Chunk -> {
                             if (firstTokenSeconds == null) {
