@@ -1,6 +1,10 @@
 package com.example.bitnetagent
 
 import android.os.Bundle
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.SystemClock
 import android.view.View
 import android.widget.Button
@@ -8,9 +12,12 @@ import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import io.aatricks.llmedge.LLMEdge
+import io.aatricks.llmedge.Whisper
 import io.aatricks.llmedge.runtime.CpuTopology
 import io.aatricks.llmedge.model.ModelPresets
 import io.aatricks.llmedge.model.ModelSpec
@@ -19,6 +26,8 @@ import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import io.aatricks.llmedge.text.TextStreamEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -28,12 +37,22 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
     private lateinit var editTextPrompt: EditText
     private lateinit var buttonSend: Button
+    private lateinit var buttonMic: Button
     private lateinit var buttonCpuBenchmark: Button
     private lateinit var buttonGpuBenchmark: Button
     private lateinit var textViewResponse: TextView
     private lateinit var responseScroll: ScrollView
     private lateinit var runtime: BitNetRuntimeViewModel
     private var requestInFlight = false
+    @Volatile private var stopRecordingRequested = false
+    @Volatile private var isCapturingAudio = false
+    private var recordingJob: Job? = null
+
+    private val microphonePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startVoiceCapture()
+            else renderTranscript("Microphone permission was not granted.")
+        }
     private val transcript = StringBuilder()
 
     private data class BenchmarkProfile(
@@ -68,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         editTextPrompt = findViewById(R.id.editTextPrompt)
         buttonSend = findViewById(R.id.buttonSend)
+        buttonMic = findViewById(R.id.buttonMic)
         buttonCpuBenchmark = findViewById(R.id.buttonCpuBenchmark)
         buttonGpuBenchmark = findViewById(R.id.buttonGpuBenchmark)
         textViewResponse = findViewById(R.id.textViewResponse)
@@ -78,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             "Your conversations run locally with Microsoft BitNet.\n\n" +
                 "Checking for your downloaded model. Internet is only needed for the first download."
         buttonSend.setOnClickListener { sendMessage() }
+        buttonMic.setOnClickListener { toggleVoiceCapture() }
         buttonCpuBenchmark.setOnClickListener { runCpuBenchmark() }
         buttonGpuBenchmark.setOnClickListener { runGpuBenchmark() }
         prewarmCachedModelInBackground()
@@ -109,6 +130,133 @@ class MainActivity : AppCompatActivity() {
     private suspend fun prepareChatSessionIfNeeded() {
         val modelFile = ensureLocalModel()
         runtime.prepareChatSession(modelFile, systemPrompt)
+    }
+
+    private fun toggleVoiceCapture() {
+        if (isCapturingAudio) {
+            stopRecordingRequested = true
+            runOnUiThread { buttonMic.text = "Transcribing…" }
+            return
+        }
+        if (recordingJob?.isActive == true) return
+
+        if (ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            startVoiceCapture()
+        } else {
+            microphonePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /**
+     * Push-to-talk offline capture. Whisper runs only after the user stops recording,
+     * keeping microphone and LLM inference from competing for CPU at the same time.
+     */
+    private fun startVoiceCapture() {
+        if (requestInFlight || recordingJob?.isActive == true) return
+        stopRecordingRequested = false
+        isCapturingAudio = true
+        buttonMic.text = "Stop"
+        renderTranscript("Listening… Tap Stop when you finish speaking.")
+
+        recordingJob = lifecycleScope.launch(Dispatchers.IO) {
+            var recorder: AudioRecord? = null
+            try {
+                val sampleRate = 16_000
+                val minBuffer = AudioRecord.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
+                if (minBuffer <= 0) throw IllegalStateException("Microphone is unavailable.")
+
+                val audioRecord = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuffer, 8192),
+                )
+                recorder = audioRecord
+                if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                    throw IllegalStateException("Could not initialize microphone capture.")
+                }
+
+                val chunks = ArrayList<ShortArray>()
+                var totalSamples = 0
+                audioRecord.startRecording()
+                while (isActive && !stopRecordingRequested && totalSamples < sampleRate * 60) {
+                    val buffer = ShortArray(2048)
+                    val count = audioRecord.read(buffer, 0, buffer.size)
+                    if (count > 0) {
+                        chunks += buffer.copyOf(count)
+                        totalSamples += count
+                    } else if (count < 0) {
+                        throw IllegalStateException("Microphone read failed ($count).")
+                    }
+                }
+                isCapturingAudio = false
+                runOnUiThread { buttonMic.text = "Mic" }
+                audioRecord.stop()
+                audioRecord.release()
+                recorder = null
+
+                if (totalSamples < sampleRate / 2) {
+                    renderTranscript("I didn't hear enough speech. Tap Mic and try again.")
+                    return@launch
+                }
+
+                renderTranscript("Recognizing your speech locally…")
+                val modelFile = VoiceAssetInstaller.installWhisperBase(this@MainActivity)
+                    ?: throw IllegalStateException("Bundled Whisper speech model is missing.")
+                val samples = FloatArray(totalSamples)
+                var offset = 0
+                for (chunk in chunks) {
+                    for (sample in chunk) {
+                        if (offset < samples.size) samples[offset++] = sample / 32768.0f
+                    }
+                }
+
+                val whisper = Whisper.load(modelFile.absolutePath, useGpu = false)
+                val recognized = try {
+                    whisper.transcribe(
+                        samples,
+                        Whisper.TranscribeParams(
+                            language = null,
+                            translate = false,
+                            tokenTimestamps = false,
+                            beamSize = 1,
+                        ),
+                    ).joinToString(" ") { it.text.trim() }.trim()
+                } finally {
+                    whisper.close()
+                }
+
+                if (recognized.isBlank()) {
+                    renderTranscript("I couldn't recognize that. Try speaking a little more clearly.")
+                } else {
+                    runOnUiThread {
+                        editTextPrompt.setText(recognized)
+                        editTextPrompt.setSelection(recognized.length)
+                        sendMessage()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                renderTranscript("Voice input failed: ${error.message ?: error.javaClass.simpleName}")
+            } catch (error: LinkageError) {
+                renderTranscript("Offline speech runtime failed: ${error.message ?: error.javaClass.simpleName}")
+            } finally {
+                isCapturingAudio = false
+                runCatching { recorder?.stop() }
+                runCatching { recorder?.release() }
+                runOnUiThread { if (!isFinishing && !isDestroyed) buttonMic.text = "Mic" }
+            }
+        }
     }
 
     private fun fastReplyFor(message: String): String? {
