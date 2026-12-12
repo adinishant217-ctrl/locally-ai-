@@ -40,7 +40,7 @@
         android:fillViewport="true"
         android:overScrollMode="ifContentScrolls"
         app:layout_constraintTop_toBottomOf="@id/textViewSubtitle"
-        app:layout_constraintBottom_toTopOf="@id/benchmarkBar"
+        app:layout_constraintBottom_toTopOf="@id/controlBar"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
 
@@ -54,6 +54,23 @@
             android:textSize="16sp"
             android:lineSpacingExtra="4dp" />
     </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/controlBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toTopOf="@id/benchmarkBar"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <Button
+            android:id="@+id/buttonAdb"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Connect Wireless ADB" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/benchmarkBar"
