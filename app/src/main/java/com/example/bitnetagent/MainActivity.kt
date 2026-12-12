@@ -38,6 +38,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -60,7 +61,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var stopRecordingRequested = false
     @Volatile private var isCapturingAudio = false
     private var recordingJob: Job? = null
-    private var responseJob: Job? = null
+    @Volatile private var responseJob: Job? = null
 
     private val microphonePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -532,7 +533,9 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val phoneActionResult = PhoneActionEngine.execute(this@MainActivity, message)
+                val phoneActionResult = withContext(Dispatchers.Main) {
+                    PhoneActionEngine.execute(this@MainActivity, message)
+                }
                 if (phoneActionResult != null) {
                     transcript.append("Phone: ").append(phoneActionResult).append("\\n\\n")
                     memoryStore.add("assistant", phoneActionResult)
@@ -674,6 +677,8 @@ class MainActivity : AppCompatActivity() {
             // Do not keep a large text model resident while the speech model is active.
             runtime.releaseForSecondaryWork()
             ttsEngine.speak(text.take(1200))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             renderTranscript("Offline voice output failed: ${error.message ?: error.javaClass.simpleName}")
         } catch (error: LinkageError) {
