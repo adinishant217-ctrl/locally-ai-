@@ -47,7 +47,10 @@ android {
 
 dependencies {
     implementation("io.github.aatricks:llmedge:0.4.7.2")
-    implementation("com.github.rhythmcache:adb-kt:1.0.13")
+    implementation("com.github.rhythmcache:adb-kt:1.0.13") {
+        // adb-kt's legacy BC provider duplicates the newer provider brought by the app graph.
+        exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
+    }
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("androidx.core:core-ktx:1.12.0")
