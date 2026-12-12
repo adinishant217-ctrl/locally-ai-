@@ -12,6 +12,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: locally-ai-a17-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
