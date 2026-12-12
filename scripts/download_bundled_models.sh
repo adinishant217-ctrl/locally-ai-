@@ -50,3 +50,8 @@ download_model \
   "Qwen3-0.6B-Q2_K.gguf" \
   "https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/40d7f04/Qwen3-0.6B-Q2_K.gguf" \
   300000000
+
+download_model \
+  "ggml-base-q5_1.bin" \
+  "https://huggingface.co/khoben/whisper-ggml/resolve/main/ggml-base-q5_1.bin" \
+  55000000
