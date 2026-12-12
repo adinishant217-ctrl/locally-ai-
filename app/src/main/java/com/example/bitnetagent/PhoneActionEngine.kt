@@ -75,13 +75,10 @@ object PhoneActionEngine {
             return "Opened the Internet panel. Android requires you to confirm Wi-Fi changes there."
         }
         if (contains(text, "bluetooth settings", "bluetooth kholo")) {
-            val panel = Intent(Settings.Panel.ACTION_BLUETOOTH)
-            if (panel.resolveActivity(context.packageManager) != null) {
-                context.startActivity(panel.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } else {
-                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            return "Opened the Bluetooth panel. Confirm the change in Android."
+            context.startActivity(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return "Opened Bluetooth settings. Confirm the change in Android."
         }
         if (contains(text, "battery saver", "power saving mode", "battery saving")) {
             context.startActivity(
