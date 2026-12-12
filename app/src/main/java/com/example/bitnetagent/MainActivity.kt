@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonSend: Button
     private lateinit var buttonMic: Button
     private lateinit var buttonAdb: Button
+    private lateinit var buttonAccessibility: Button
     private lateinit var buttonCpuBenchmark: Button
     private lateinit var buttonGpuBenchmark: Button
     private lateinit var textViewResponse: TextView
@@ -99,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         buttonSend = findViewById(R.id.buttonSend)
         buttonMic = findViewById(R.id.buttonMic)
         buttonAdb = findViewById(R.id.buttonAdb)
+        buttonAccessibility = findViewById(R.id.buttonAccessibility)
         buttonCpuBenchmark = findViewById(R.id.buttonCpuBenchmark)
         buttonGpuBenchmark = findViewById(R.id.buttonGpuBenchmark)
         textViewResponse = findViewById(R.id.textViewResponse)
@@ -120,6 +122,9 @@ class MainActivity : AppCompatActivity() {
         buttonSend.setOnClickListener { sendMessage() }
         buttonMic.setOnClickListener { toggleVoiceCapture() }
         buttonAdb.setOnClickListener { showAdbPairingDialog() }
+        buttonAccessibility.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         buttonCpuBenchmark.setOnClickListener { runCpuBenchmark() }
         buttonGpuBenchmark.setOnClickListener { runGpuBenchmark() }
         prewarmCachedModelInBackground()
@@ -746,6 +751,7 @@ class MainActivity : AppCompatActivity() {
             if (::buttonGpuBenchmark.isInitialized) buttonGpuBenchmark.isEnabled = !busy
             if (::buttonMic.isInitialized) buttonMic.isEnabled = !busy
             if (::buttonAdb.isInitialized) buttonAdb.isEnabled = !busy
+            if (::buttonAccessibility.isInitialized) buttonAccessibility.isEnabled = !busy
             if (::editTextPrompt.isInitialized) editTextPrompt.isEnabled = !busy
         }
     }
