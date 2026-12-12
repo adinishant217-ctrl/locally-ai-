@@ -52,6 +52,8 @@ kotlin {
 // Keep the modern provider and remove the legacy artifact from every configuration.
 configurations.configureEach {
     exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
+    exclude(group = "org.bouncycastle", module = "bcpkix-jdk15to18")
+    exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
 }
 
 dependencies {
