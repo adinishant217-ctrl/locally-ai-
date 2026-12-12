@@ -62,9 +62,9 @@ object AssistantTaskRouter {
 
         if (containsAny(
                 value,
-                "search web", "search online", "latest news", "current price",
-                "look up online", "find on internet", "today's weather",
-                "google this", "internet par search", "online dhundo"
+                "search", "search for", "search web", "search online", "latest", "latest news", "current", "current price",
+                "look up", "look up online", "find out", "find on internet", "news about", "weather", "price of",
+                "google this", "internet par search", "online dhundo", "aaj ki khabar", "taaza khabar", "abhi ka update"
             )
         ) {
             return RoutedTask(AssistantTask.WEB_SEARCH, 0.94f)
