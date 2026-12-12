@@ -55,3 +55,49 @@ download_model \
   "ggml-base-q5_1.bin" \
   "https://huggingface.co/khoben/whisper-ggml/resolve/main/ggml-base-q5_1.bin" \
   55000000
+
+download_model \
+  "supertonic-duration_predictor.int8.onnx" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/duration_predictor.int8.onnx" \
+  3000000
+
+download_model \
+  "supertonic-text_encoder.int8.onnx" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/text_encoder.int8.onnx" \
+  30000000
+
+download_model \
+  "supertonic-vector_estimator.int8.onnx" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/vector_estimator.int8.onnx" \
+  70000000
+
+download_model \
+  "supertonic-vocoder.int8.onnx" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/vocoder.int8.onnx" \
+  20000000
+
+download_model \
+  "supertonic-tts.json" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/tts.json" \
+  1000
+
+download_model \
+  "supertonic-unicode_indexer.bin" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/unicode_indexer.bin" \
+  100000
+
+download_model \
+  "supertonic-voice.bin" \
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/voice.bin" \
+  100000
+
+mkdir -p app/libs
+SHERPA_AAR="app/libs/sherpa-onnx-2.0.4.aar"
+if [[ ! -s "$SHERPA_AAR" ]]; then
+  curl --location --fail --retry 5 --retry-all-errors \
+    --connect-timeout 30 \
+    --output "$SHERPA_AAR" \
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
+fi
+test "$(stat -c%s "$SHERPA_AAR")" -gt 50000000
+sha256sum "$SHERPA_AAR"
