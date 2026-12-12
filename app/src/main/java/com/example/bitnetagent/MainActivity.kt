@@ -454,6 +454,7 @@ class MainActivity : AppCompatActivity() {
         setBusy(true)
         editTextPrompt.text.clear()
         transcript.append("You: ").append(message).append("\n\n")
+        memoryStore.add("user", message)
         renderTranscript("Preparing BitNet…")
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -461,14 +462,18 @@ class MainActivity : AppCompatActivity() {
                 val fastReply = fastReplyFor(message)
                 if (fastReply != null) {
                     transcript.append("Assistant: ").append(fastReply).append("\n\n")
+                    memoryStore.add("assistant", fastReply)
                     renderTranscript()
+                    speakIfRequested(fastReply)
                     return@launch
                 }
 
                 val calculation = ArithmeticEvaluator.answerFor(message)
                 if (calculation != null) {
                     transcript.append(calculation).append("\n\n")
+                    memoryStore.add("assistant", calculation)
                     renderTranscript()
+                    speakIfRequested(calculation)
                     return@launch
                 }
 
