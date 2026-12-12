@@ -20,6 +20,7 @@ import io.aatricks.llmedge.text.TextModelOptions
 import io.aatricks.llmedge.text.TextStreamEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -236,14 +237,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
-                transcript.append("\\n")
+                transcript.append("\n")
                     .append(String.format(
                         Locale.US,
                         "First words: %.1f s · Complete: %.1f s",
                         firstTokenSeconds ?: elapsedSeconds,
                         elapsedSeconds,
                     ))
-                    .append("\\n\\n")
+                    .append("\n\n")
                 renderTranscript()
             } catch (cancelled: CancellationException) {
                 throw cancelled
