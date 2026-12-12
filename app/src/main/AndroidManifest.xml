@@ -18,6 +18,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.BitNetAgent"
         tools:targetApi="34">
+        <service
+            android:name=".AssistantAccessibilityService"
+            android:exported="true"
+            android:label="Assistant screen automation"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/assistant_accessibility_service" />
+        </service>
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
