@@ -1,0 +1,152 @@
+package com.example.bitnetagent
+
+import android.app.Application
+import android.content.ComponentCallbacks2
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.aatricks.llmedge.LLMEdge
+import io.aatricks.llmedge.model.ModelPresets
+import io.aatricks.llmedge.model.ModelSpec
+import io.aatricks.llmedge.text.ChatSession
+import io.aatricks.llmedge.text.ConversationWindow
+import io.aatricks.llmedge.text.TextModelOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+
+/**
+ * Owns the native BitNet runtime beyond an Activity instance.
+ *
+ * The ViewModel keeps the prepared session across configuration changes. Android can still
+ * reclaim the process; the model file remains in app storage and can be loaded again offline.
+ */
+class BitNetRuntimeViewModel(application: Application) : AndroidViewModel(application) {
+    private val stateLock = Any()
+    private val inferenceMutex = Mutex()
+
+    private var edgeInstance: LLMEdge? = null
+    private var preparedSession: ChatSession? = null
+    private var preparation: Deferred<ChatSession>? = null
+
+    @Volatile
+    private var releaseAfterInference = false
+
+    val edge: LLMEdge
+        get() = synchronized(stateLock) {
+            edgeInstance ?: createEdgeLocked()
+        }
+
+    val isPrepared: Boolean
+        get() = synchronized(stateLock) { preparedSession != null }
+
+    private fun createEdgeLocked(): LLMEdge {
+        return LLMEdge.create(getApplication(), viewModelScope).also {
+            edgeInstance = it
+        }
+    }
+
+    private suspend fun preparedSession(
+        modelFile: File,
+        systemPrompt: String,
+    ): ChatSession {
+        val task = synchronized(stateLock) {
+            preparedSession?.let { return it }
+            preparation ?: viewModelScope.async(Dispatchers.IO) {
+                val model = ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
+                val session = edge.text.session(
+                    model = model,
+                    memory = ConversationWindow(maxTurns = 3, maxTokens = 1000),
+                    systemPrompt = systemPrompt,
+                    options = TextModelOptions(
+                        contextSize = 1536L,
+                        numThreads = 4,
+                        generationThreads = 2,
+                        temperature = 0.7f,
+                        useVulkan = false,
+                        useFlashAttention = true,
+                        nUbatch = 128,
+                    ),
+                )
+                session.prepare()
+                synchronized(stateLock) {
+                    preparedSession = session
+                    preparation = null
+                }
+                session
+            }.also { task ->
+                preparation = task
+                task.invokeOnCompletion { cause ->
+                    if (cause != null) {
+                        synchronized(stateLock) {
+                            if (preparation === task) preparation = null
+                        }
+                    }
+                }
+            }
+        }
+        return task.await()
+    }
+
+    suspend fun prepareChatSession(modelFile: File, systemPrompt: String) {
+        inferenceMutex.withLock {
+            preparedSession(modelFile, systemPrompt)
+        }
+    }
+
+    suspend fun reply(
+        modelFile: File,
+        systemPrompt: String,
+        message: String,
+        maxTokens: Int,
+        batchSize: Int,
+    ): String = inferenceMutex.withLock {
+        val session = preparedSession(modelFile, systemPrompt)
+        try {
+            session.reply(message, maxTokens = maxTokens, batchSize = batchSize)
+        } finally {
+            if (releaseAfterInference) releaseNativeRuntime()
+        }
+    }
+
+    /**
+     * Keep the model warm during ordinary backgrounding. Release native weights only when
+     * Android reports serious pressure; this gives other apps priority without unloading
+     * BitNet every time the user briefly switches apps.
+     */
+    fun onTrimMemory(level: Int) {
+        val severePressure =
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (!severePressure) return
+
+        releaseAfterInference = true
+        if (inferenceMutex.tryLock()) {
+            try {
+                releaseNativeRuntime()
+            } finally {
+                inferenceMutex.unlock()
+            }
+        }
+    }
+
+    private fun releaseNativeRuntime() {
+        val oldEdge = synchronized(stateLock) {
+            preparedSession = null
+            preparation?.cancel(CancellationException("Released for Android memory pressure"))
+            preparation = null
+            edgeInstance.also { edgeInstance = null }
+        }
+        runCatching { oldEdge?.close() }
+        releaseAfterInference = false
+    }
+
+    override fun onCleared() {
+        releaseNativeRuntime()
+        super.onCleared()
+    }
+}
