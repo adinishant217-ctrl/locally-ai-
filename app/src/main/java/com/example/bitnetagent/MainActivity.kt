@@ -6,12 +6,16 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
+import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
@@ -38,11 +42,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var editTextPrompt: EditText
     private lateinit var buttonSend: Button
     private lateinit var buttonMic: Button
+    private lateinit var buttonAdb: Button
     private lateinit var buttonCpuBenchmark: Button
     private lateinit var buttonGpuBenchmark: Button
     private lateinit var textViewResponse: TextView
     private lateinit var responseScroll: ScrollView
     private lateinit var runtime: BitNetRuntimeViewModel
+    private lateinit var adbController: WirelessAdbController
     private var requestInFlight = false
     @Volatile private var stopRecordingRequested = false
     @Volatile private var isCapturingAudio = false
@@ -88,17 +94,20 @@ class MainActivity : AppCompatActivity() {
         editTextPrompt = findViewById(R.id.editTextPrompt)
         buttonSend = findViewById(R.id.buttonSend)
         buttonMic = findViewById(R.id.buttonMic)
+        buttonAdb = findViewById(R.id.buttonAdb)
         buttonCpuBenchmark = findViewById(R.id.buttonCpuBenchmark)
         buttonGpuBenchmark = findViewById(R.id.buttonGpuBenchmark)
         textViewResponse = findViewById(R.id.textViewResponse)
         responseScroll = findViewById(R.id.responseScroll)
 
         runtime = ViewModelProvider(this)[BitNetRuntimeViewModel::class.java]
+        adbController = WirelessAdbController(this)
         textViewResponse.text =
             "Your conversations run locally with Microsoft BitNet.\n\n" +
                 "Checking for your downloaded model. Internet is only needed for the first download."
         buttonSend.setOnClickListener { sendMessage() }
         buttonMic.setOnClickListener { toggleVoiceCapture() }
+        buttonAdb.setOnClickListener { showAdbPairingDialog() }
         buttonCpuBenchmark.setOnClickListener { runCpuBenchmark() }
         buttonGpuBenchmark.setOnClickListener { runGpuBenchmark() }
         prewarmCachedModelInBackground()
@@ -130,6 +139,73 @@ class MainActivity : AppCompatActivity() {
     private suspend fun prepareChatSessionIfNeeded() {
         val modelFile = ensureLocalModel()
         runtime.prepareChatSession(modelFile, systemPrompt)
+    }
+
+    private fun showAdbPairingDialog() {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 8)
+        }
+        fun field(hint: String, numeric: Boolean = true) = EditText(this).apply {
+            this.hint = hint
+            inputType = if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
+            singleLine = true
+        }
+
+        val pairingPort = field("Pairing port shown by Wireless Debugging")
+        val pairingCode = field("6-digit pairing code")
+        val connectionPort = field("Wireless Debugging connection port")
+        fields.addView(pairingPort)
+        fields.addView(pairingCode)
+        fields.addView(connectionPort)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Built-in Wireless ADB")
+            .setMessage(
+                "Enable Developer options → Wireless debugging. Open 'Pair device with pairing code'. " +
+                    "Enter its pairing port and code, plus the main Wireless debugging port. " +
+                    "The app connects to this phone through 127.0.0.1. Pairing is stored by Android."
+            )
+            .setView(fields)
+            .setPositiveButton("Pair & connect", null)
+            .setNeutralButton("Open settings", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                dialog.dismiss()
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val pairPort = pairingPort.text.toString().toIntOrNull()
+                val connectPort = connectionPort.text.toString().toIntOrNull()
+                val code = pairingCode.text.toString().trim()
+                if (pairPort == null || connectPort == null || !code.matches(Regex("\\d{6}"))) {
+                    pairingCode.error = "Enter both ports and a six-digit code."
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                setBusy(true)
+                renderTranscript("Pairing with this phone's Wireless ADB service…")
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        val device = adbController.pairAndConnect(pairPort, code, connectPort)
+                        transcript.append("Wireless ADB connected: ").append(device).append("\\n\\n")
+                        renderTranscript("Wireless ADB is connected. Only approved diagnostic commands are exposed.")
+                        runOnUiThread { buttonAdb.text = "Wireless ADB connected" }
+                    } catch (error: Exception) {
+                        transcript.append("Wireless ADB connection failed: ")
+                            .append(error.message ?: error.javaClass.simpleName)
+                            .append("\\n\\n")
+                        renderTranscript("Check Wireless Debugging ports, pairing code and local ADB support.")
+                    } finally {
+                        setBusy(false)
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun toggleVoiceCapture() {
@@ -622,6 +698,8 @@ class MainActivity : AppCompatActivity() {
             if (::buttonSend.isInitialized) buttonSend.isEnabled = !busy
             if (::buttonCpuBenchmark.isInitialized) buttonCpuBenchmark.isEnabled = !busy
             if (::buttonGpuBenchmark.isInitialized) buttonGpuBenchmark.isEnabled = !busy
+            if (::buttonMic.isInitialized) buttonMic.isEnabled = !busy
+            if (::buttonAdb.isInitialized) buttonAdb.isEnabled = !busy
             if (::editTextPrompt.isInitialized) editTextPrompt.isEnabled = !busy
         }
     }
@@ -651,6 +729,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::adbController.isInitialized) adbController.close()
         super.onDestroy()
     }
 }
