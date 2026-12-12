@@ -8,7 +8,7 @@ android {
     compileSdk = 35
     ndkVersion = "26.1.10909125"
 
-    // GGUF model weights are already compressed; avoid spending CI time recompressing them.
+    // Model weights are pre-compressed; do not recompress multi-gigabyte APK assets.
     androidResources {
         noCompress += listOf("gguf", "onnx", "bin")
     }
@@ -45,12 +45,15 @@ android {
     }
 }
 
+// adb-kt and other native dependencies can bring two BC generations into the app.
+// Keep the modern provider and remove the legacy artifact from every configuration.
+configurations.configureEach {
+    exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
+}
+
 dependencies {
     implementation("io.github.aatricks:llmedge:0.4.7.2")
-    implementation("com.github.rhythmcache:adb-kt:1.0.13") {
-        // adb-kt's legacy BC provider duplicates the newer provider brought by the app graph.
-        exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
-    }
+    implementation("com.github.rhythmcache:adb-kt:1.0.13")
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("androidx.core:core-ktx:1.12.0")
