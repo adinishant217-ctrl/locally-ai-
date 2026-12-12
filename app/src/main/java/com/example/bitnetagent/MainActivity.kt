@@ -8,18 +8,17 @@ import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import io.aatricks.llmedge.LLMEdge
 import io.aatricks.llmedge.runtime.CpuTopology
 import io.aatricks.llmedge.model.ModelPresets
 import io.aatricks.llmedge.model.ModelSpec
-import io.aatricks.llmedge.text.ChatSession
 import io.aatricks.llmedge.text.ConversationWindow
 import io.aatricks.llmedge.text.TextModelOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import java.io.File
 import java.util.Locale
 
@@ -30,10 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonGpuBenchmark: Button
     private lateinit var textViewResponse: TextView
     private lateinit var responseScroll: ScrollView
-    private lateinit var edge: LLMEdge
-    private lateinit var chatSession: ChatSession
-    private var modelPrepared = false
-    private val modelInitMutex = Mutex()
+    private lateinit var runtime: BitNetRuntimeViewModel
     private var requestInFlight = false
     private val transcript = StringBuilder()
 
@@ -74,7 +70,7 @@ class MainActivity : AppCompatActivity() {
         textViewResponse = findViewById(R.id.textViewResponse)
         responseScroll = findViewById(R.id.responseScroll)
 
-        edge = LLMEdge.create(applicationContext, lifecycleScope)
+        runtime = ViewModelProvider(this)[BitNetRuntimeViewModel::class.java]
         textViewResponse.text =
             "Your conversations run locally with Microsoft BitNet.\n\n" +
                 "Checking for your downloaded model. Internet is only needed for the first download."
@@ -108,16 +104,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Prevent startup warm-up and the first user request from loading the model twice. */
     private suspend fun prepareChatSessionIfNeeded() {
-        modelInitMutex.lock()
-        try {
-            if (modelPrepared) return
-            val modelFile = ensureLocalModel()
-            chatSession = createLocalChatSession(modelFile)
-            chatSession.prepare()
-            modelPrepared = true
-        } finally {
-            modelInitMutex.unlock()
-        }
+        val modelFile = ensureLocalModel()
+        runtime.prepareChatSession(modelFile, systemPrompt)
     }
 
     private fun fastReplyFor(message: String): String? {
@@ -151,7 +139,7 @@ class MainActivity : AppCompatActivity() {
         benchmarkMemory: Boolean = false,
     ): ChatSession {
         val localModel = ModelSpec.localFile(modelFile, ModelPresets.bitnet.hints)
-        return edge.text.session(
+        return runtime.edge.text.session(
             model = localModel,
             memory = if (benchmarkMemory) {
                 ConversationWindow(maxTurns = 1, maxTokens = 500)
@@ -172,7 +160,7 @@ class MainActivity : AppCompatActivity() {
         renderTranscript(
             "BitNet model not found locally. Connect to the internet for its one-time download."
         )
-        val downloaded = edge.models.prefetch(ModelPresets.bitnet) { progress ->
+        val downloaded = runtime.edge.models.prefetch(ModelPresets.bitnet) { progress ->
             val total = progress.totalBytes
             val status = if (total != null && total > 0L) {
                 val percent = (progress.downloadedBytes * 100L / total).coerceIn(0L, 100L)
@@ -224,12 +212,12 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                if (!modelPrepared) renderTranscript("Preparing BitNet…")
-                prepareChatSessionIfNeeded()
+                if (!runtime.isPrepared) renderTranscript("Preparing BitNet…")
+                val modelFile = ensureLocalModel()
 
                 renderTranscript("BitNet is thinking…")
                 val startedAt = SystemClock.elapsedRealtime()
-                val answer = chatSession.reply(message, maxTokens = 64, batchSize = 12)
+                val answer = runtime.reply(modelFile, systemPrompt, message, maxTokens = 64, batchSize = 12)
                 val elapsedSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
                 transcript.append("BitNet: ").append(answer.trim()).append("\n")
                     .append(String.format(Locale.US, "Generated in %.1f seconds", elapsedSeconds))
@@ -344,7 +332,7 @@ class MainActivity : AppCompatActivity() {
                         batchSize = profile.batchSize,
                     )
                     val wallSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000.0
-                    val metrics = edge.text.getLastGenerationMetrics()
+                    val metrics = runtime.edge.text.getLastGenerationMetrics()
 
                     results += BenchmarkResult(
                         profile = profile,
@@ -431,8 +419,12 @@ class MainActivity : AppCompatActivity() {
     private fun formatBytes(bytes: Long): String =
         String.format(Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::runtime.isInitialized) runtime.onTrimMemory(level)
+    }
+
     override fun onDestroy() {
-        if (::edge.isInitialized) runCatching { edge.close() }
         super.onDestroy()
     }
 }
