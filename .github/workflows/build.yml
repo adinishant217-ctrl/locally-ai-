@@ -6,6 +6,7 @@ on:
       - main
       - "fix/**"
       - "phone/**"
+      - "release/**"
   pull_request:
     branches:
       - main
